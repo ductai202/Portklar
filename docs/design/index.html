@@ -1,0 +1,1608 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portklar — Bàn phân tích nghiệp vụ Hải quan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #F4F6F8;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EDF1F5;
+      --ink-primary: #0F1E2E;
+      --ink-secondary: #334659;
+      --ink-muted: #5C7085;
+      --border-hairline: #D6DEE6;
+      --border-strong: #B6C3D0;
+      --accent-brand: #0D4F8B;
+      --accent-brand-hover: #093B68;
+      --accent-tint: #EAF2FA;
+      --signal-block: #B42318;
+      --signal-block-bg: #FEF3F2;
+      --signal-block-border: #FECDCA;
+      --signal-warn: #B54708;
+      --signal-warn-bg: #FFFAEB;
+      --signal-warn-border: #FEDF89;
+      --signal-clear: #067647;
+      --signal-clear-bg: #ECFDF3;
+      --signal-clear-border: #ABEFC6;
+      --radius-sm: 4px;
+      --radius-md: 6px;
+      --font-ui: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent-brand);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    /* App Shell */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 236px 1fr;
+      min-height: 100vh;
+    }
+
+    /* Left Rail */
+    .rail {
+      background: var(--ink-primary);
+      color: #E2E9F0;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #1E3145;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+
+    .rail-brand {
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid #1E3145;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+
+    .brand-name {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #FFFFFF;
+    }
+
+    .brand-env {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #8EA3B8;
+    }
+
+    .rail-tenant {
+      padding: 12px 16px;
+      border-bottom: 1px solid #1E3145;
+    }
+
+    .rail-tenant label {
+      display: block;
+      font-size: 11px;
+      color: #8EA3B8;
+      margin-bottom: 4px;
+    }
+
+    .rail-tenant select {
+      width: 100%;
+      background: #172A3E;
+      color: #F4F7FA;
+      border: 1px solid #2B4259;
+      border-radius: var(--radius-sm);
+      padding: 6px 8px;
+      font-family: var(--font-ui);
+      font-size: 13px;
+    }
+
+    .rail-nav {
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1;
+    }
+
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 9px 12px;
+      background: transparent;
+      border: none;
+      border-radius: var(--radius-sm);
+      color: #C5D2DF;
+      font-family: var(--font-ui);
+      font-size: 13.5px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease;
+    }
+
+    .nav-btn:hover {
+      background: #172A3E;
+      color: #FFFFFF;
+    }
+
+    .nav-btn[aria-current="page"] {
+      background: var(--accent-brand);
+      color: #FFFFFF;
+      font-weight: 600;
+    }
+
+    .nav-count {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      opacity: 0.85;
+    }
+
+    .rail-footer {
+      padding: 14px 16px;
+      border-top: 1px solid #1E3145;
+      font-size: 12px;
+      color: #8EA3B8;
+    }
+
+    .rail-footer strong {
+      display: block;
+      color: #E2E9F0;
+      font-weight: 500;
+    }
+
+    /* Mobile Header */
+    .mobile-bar {
+      display: none;
+      background: var(--ink-primary);
+      color: #FFFFFF;
+      padding: 12px 16px;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .mobile-menu-btn {
+      background: #172A3E;
+      color: #FFFFFF;
+      border: 1px solid #2B4259;
+      border-radius: var(--radius-sm);
+      padding: 6px 12px;
+      font-family: var(--font-ui);
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    /* Main Workspace */
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .topbar {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .topbar-title h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink-primary);
+    }
+
+    .topbar-sub {
+      margin: 2px 0 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-ui);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+
+    .btn-primary {
+      background: var(--accent-brand);
+      color: #FFFFFF;
+    }
+    .btn-primary:hover { background: var(--accent-brand-hover); }
+
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      border-color: var(--border-strong);
+    }
+    .btn-secondary:hover { background: var(--bg-subtle); }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--ink-secondary);
+      border-color: transparent;
+    }
+    .btn-ghost:hover { background: var(--bg-subtle); }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12.5px;
+    }
+
+    /* Content Area */
+    .content {
+      padding: 22px 28px 48px;
+      max-width: 1440px;
+      width: 100%;
+    }
+
+    .screen { display: none; }
+    .screen.active { display: block; }
+
+    /* Ledger Strip (Compact Summary Bar, NOT card trio) */
+    .ledger-strip {
+      display: flex;
+      flex-wrap: wrap;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      margin-bottom: 18px;
+    }
+
+    .ledger-cell {
+      flex: 1 1 170px;
+      padding: 13px 18px;
+      border-right: 1px solid var(--border-hairline);
+    }
+    .ledger-cell:last-child { border-right: none; }
+
+    .ledger-label {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 3px;
+    }
+
+    .ledger-value {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ledger-value.mono { font-family: var(--font-mono); font-size: 16px; }
+    .ledger-value.block { color: var(--signal-block); }
+    .ledger-value.clear { color: var(--signal-clear); }
+    .ledger-value.warn { color: var(--signal-warn); }
+
+    .ledger-note {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    /* Panels */
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      margin-bottom: 18px;
+    }
+
+    .panel-head {
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .panel-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .panel-body { padding: 16px 18px; }
+
+    /* Filter Bar */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .input, .select {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      font-family: var(--font-ui);
+      font-size: 13.5px;
+      color: var(--ink-primary);
+    }
+
+    .input-search { min-width: 250px; flex: 1; max-width: 380px; }
+
+    /* Tables */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+    }
+
+    th {
+      text-align: left;
+      font-weight: 600;
+      font-size: 12px;
+      color: var(--ink-muted);
+      background: var(--bg-subtle);
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border-hairline);
+      vertical-align: top;
+      color: var(--ink-primary);
+    }
+
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr.clickable { cursor: pointer; }
+    tbody tr.clickable:hover { background: #F7FAFC; }
+    tbody tr.selected-row { background: var(--accent-tint); }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .num {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    /* Status Indicators (Text-led with quiet border, not loud pills) */
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .status::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .status.block { color: var(--signal-block); }
+    .status.block::before { background: var(--signal-block); }
+    .status.warn { color: var(--signal-warn); }
+    .status.warn::before { background: var(--signal-warn); }
+    .status.clear { color: var(--signal-clear); }
+    .status.clear::before { background: var(--signal-clear); }
+    .status.neutral { color: var(--ink-muted); }
+    .status.neutral::before { background: var(--ink-muted); }
+
+    /* Compliance Alert List (Review Workspace) */
+    .alert-stack {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .alert-box {
+      border: 1px solid var(--border-hairline);
+      border-left: 4px solid var(--signal-block);
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      padding: 14px 16px;
+    }
+
+    .alert-box.warn {
+      border-left-color: var(--signal-warn);
+    }
+
+    .alert-title {
+      font-weight: 700;
+      font-size: 14px;
+      margin: 0 0 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .alert-box.block .alert-title { color: var(--signal-block); }
+    .alert-box.warn .alert-title { color: var(--signal-warn); }
+
+    .alert-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .alert-list li {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      padding-top: 8px;
+      border-top: 1px solid var(--bg-subtle);
+    }
+    .alert-list li:first-child { padding-top: 0; border-top: none; }
+
+    .alert-cite {
+      display: block;
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 3px;
+    }
+
+    /* Review Split Layout (Table + Evidence Drawer) */
+    .review-grid {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 18px;
+      align-items: start;
+    }
+
+    .inline-edit {
+      width: 100%;
+      min-width: 240px;
+      font-family: var(--font-ui);
+      font-size: 13px;
+      color: var(--ink-primary);
+      background: #FAFCFE;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 6px 8px;
+      resize: vertical;
+      line-height: 1.45;
+    }
+    .inline-edit:focus {
+      background: #FFFFFF;
+      border-color: var(--accent-brand);
+    }
+
+    .hs-select {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 6px 8px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: #FFFFFF;
+      color: var(--ink-primary);
+      width: 132px;
+    }
+
+    .source-tag {
+      display: block;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-top: 4px;
+    }
+
+    /* Evidence Side Drawer */
+    .evidence-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      position: sticky;
+      top: 18px;
+    }
+
+    .evidence-section {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .evidence-section:last-child { border-bottom: none; }
+
+    .evidence-section h3 {
+      margin: 0 0 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .cand-item {
+      padding: 8px 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      margin-bottom: 8px;
+      cursor: pointer;
+      background: var(--bg-surface);
+    }
+    .cand-item:last-child { margin-bottom: 0; }
+    .cand-item.active {
+      border-color: var(--accent-brand);
+      background: var(--accent-tint);
+    }
+
+    .cand-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 3px;
+    }
+
+    .cand-desc {
+      font-size: 12px;
+      color: var(--ink-secondary);
+      margin: 0;
+    }
+
+    /* Upload Dropzone */
+    .ingest-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 18px;
+    }
+
+    .dropzone {
+      border: 2px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      background: #FAFCFE;
+      padding: 28px 20px;
+      text-align: center;
+      margin-bottom: 14px;
+    }
+
+    .dropzone h3 {
+      margin: 0 0 6px;
+      font-size: 15px;
+    }
+
+    .dropzone p {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .file-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+    }
+
+    .file-list li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      font-size: 13px;
+    }
+    .file-list li:last-child { border-bottom: none; }
+
+    .form-row {
+      margin-bottom: 14px;
+    }
+    .form-row label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin-bottom: 5px;
+    }
+    .form-row .input, .form-row .select {
+      width: 100%;
+    }
+
+    /* Pipeline Progress */
+    .step-track {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .step-box {
+      padding: 10px 12px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      font-size: 12.5px;
+    }
+    .step-box.done {
+      background: var(--signal-clear-bg);
+      border-color: var(--signal-clear-border);
+      color: var(--signal-clear);
+    }
+    .step-box.running {
+      background: var(--accent-tint);
+      border-color: var(--accent-brand);
+      color: var(--accent-brand);
+      font-weight: 600;
+    }
+
+    /* Sub-tabs */
+    .subtabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border-hairline);
+      margin-bottom: 16px;
+    }
+
+    .subtab {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 9px 14px;
+      font-family: var(--font-ui);
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      cursor: pointer;
+    }
+    .subtab[aria-selected="true"] {
+      color: var(--accent-brand);
+      border-bottom-color: var(--accent-brand);
+    }
+
+    /* Eval Progress Bars */
+    .bar-row {
+      display: grid;
+      grid-template-columns: 190px 1fr 64px;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+      font-size: 13px;
+    }
+    .bar-track {
+      height: 10px;
+      background: var(--bg-subtle);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      background: var(--accent-brand);
+    }
+    .bar-fill.clear { background: var(--signal-clear); }
+    .bar-fill.warn { background: var(--signal-warn); }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 24px;
+      background: var(--ink-primary);
+      color: #FFFFFF;
+      padding: 11px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      display: none;
+      z-index: 50;
+      max-width: 380px;
+    }
+    .toast.show { display: block; }
+
+    /* Responsive */
+    @media (max-width: 1120px) {
+      .review-grid { grid-template-columns: 1fr; }
+      .alert-stack { grid-template-columns: 1fr; }
+      .ingest-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 860px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .mobile-bar { display: flex; }
+      .rail {
+        display: none;
+        position: fixed;
+        inset: 48px 0 0 0;
+        height: auto;
+        z-index: 40;
+      }
+      .rail.open { display: flex; }
+      .topbar { padding: 14px 16px; }
+      .content { padding: 16px 16px 40px; }
+      .step-track { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="mobile-bar">
+    <span class="brand-name">Portklar</span>
+    <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-expanded="false">Danh mục</button>
+  </div>
+
+  <div class="app-shell">
+    <!-- Left Navigation Rail -->
+    <aside class="rail" id="sidebarRail" aria-label="Điều hướng chính">
+      <div class="rail-brand">
+        <span class="brand-name">Portklar</span>
+        <span class="brand-env">MVP · AHTN 2026</span>
+      </div>
+
+      <div class="rail-tenant">
+        <label for="clientSelector">Khách hàng ủy thác (Client)</label>
+        <select id="clientSelector">
+          <option value="all">Tất cả khách hàng (Đại lý Minh Long)</option>
+          <option value="minhphat" selected>Cty TNHH Cơ Khí Minh Phát (0312458910)</option>
+          <option value="anphu">Cty CP Dệt May An Phú (0108874321)</option>
+          <option value="hoangha">Cty TNHH Điện Tử Hoàng Hà (2300912345)</option>
+        </select>
+      </div>
+
+      <nav class="rail-nav">
+        <button class="nav-btn" data-screen="review" aria-current="page" type="button">
+          <span>Bàn duyệt nghiệp vụ</span>
+          <span class="nav-count">SHP-0842</span>
+        </button>
+        <button class="nav-btn" data-screen="shipments" type="button">
+          <span>Danh sách lô hàng</span>
+          <span class="nav-count" id="navShipCount">5</span>
+        </button>
+        <button class="nav-btn" data-screen="ingest" type="button">
+          <span>Tải chứng từ mới</span>
+          <span class="nav-count">+</span>
+        </button>
+        <button class="nav-btn" data-screen="knowledge" type="button">
+          <span>Bộ nhớ & Biểu thuế</span>
+          <span class="nav-count">1,420</span>
+        </button>
+        <button class="nav-btn" data-screen="eval" type="button">
+          <span>Đánh giá AI (Eval)</span>
+          <span class="nav-count">4 tầng</span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <strong>Đại lý HQ Minh Long</strong>
+        Tenant ID: <span class="mono">ag_minhlong</span><br />
+        Biểu thuế: AHTN 8 số · Cập nhật T12/2026
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="workspace">
+      <!-- SCREEN 1: ADVISORY & REVIEW WORKSPACE (Default — Start inside the task) -->
+      <section class="screen active" id="screen-review" aria-label="Bàn duyệt nghiệp vụ">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1>Lô hàng <span class="mono">SHP-2026-0842</span> — Cty TNHH Cơ Khí Minh Phát</h1>
+            <p class="topbar-sub">Nhập khẩu · 4 chứng từ gốc (Invoice PDF scan, Packing List Excel, B/L, C/O Form E) · Cảng Cát Lái (VNCLI)</p>
+          </div>
+          <div class="topbar-actions">
+            <button class="btn btn-secondary" id="btnReRunDeep" type="button">Chạy lại Deep Search dòng chưa chắc</button>
+            <button class="btn btn-primary" id="btnApproveExport" type="button">Duyệt và xuất Excel ECUS</button>
+          </div>
+        </header>
+
+        <div class="content">
+          <!-- Reconciled Ledger Summary Strip -->
+          <div class="ledger-strip">
+            <div class="ledger-cell">
+              <div class="ledger-label">Loại hình đề xuất</div>
+              <div class="ledger-value mono" id="regimeDisplay">A12</div>
+              <div class="ledger-note">Nhập kinh doanh sản xuất (khớp 96% lịch sử)</div>
+            </div>
+            <div class="ledger-cell">
+              <div class="ledger-label">Vướng mắc cần xử lý</div>
+              <div class="ledger-value block">2 chặn · 1 lệch số</div>
+              <div class="ledger-note">Chưa đủ điều kiện truyền tờ khai ngay</div>
+            </div>
+            <div class="ledger-cell">
+              <div class="ledger-label">Tổng trị giá Invoice</div>
+              <div class="ledger-value mono">$84,600.00</div>
+              <div class="ledger-note">3 dòng hàng · FOB Shanghai</div>
+            </div>
+            <div class="ledger-cell">
+              <div class="ledger-label">Thuế NK + VAT ước tính</div>
+              <div class="ledger-value mono" id="totalTaxDisplay">184,210,000 VND</div>
+              <div class="ledger-note" id="taxBasisNote">Đã tính ưu đãi C/O Form E (tỷ giá 25,400)</div>
+            </div>
+          </div>
+
+          <!-- Top Priority: Cross-Doc Discrepancies & Regulatory Blocks -->
+          <div class="alert-stack">
+            <div class="alert-box block">
+              <div class="alert-title">
+                <span>Vướng mắc chuyên ngành và thủ tục bắt buộc</span>
+                <span class="mono">2 mục</span>
+              </div>
+              <ul class="alert-list">
+                <li>
+                  <strong>Dòng 1 (Máy tiện CNC đã qua sử dụng — HS 8458.11.00):</strong> Thuộc diện quản lý theo <strong>QĐ 18/2019/QĐ-TTg</strong>. Cần Chứng thư giám định tuổi thiết bị không quá 10 năm và xác nhận phù hợp quy chuẩn kỹ thuật trước khi thông quan.
+                  <span class="alert-cite">Căn cứ: Chính sách mặt hàng AHTN + thuộc tính "Used / Year 2019" tại Invoice trang 1.</span>
+                </li>
+                <li>
+                  <strong>Chứng từ C/O Form E (E26CN091124):</strong> Ô số 13 đánh dấu <em>Third Party Invoicing</em> nhưng Invoice chưa ghi tên nhà sản xuất tại Trung Quốc khớp với ô số 7 trên C/O.
+                  <span class="alert-cite">Khuyến nghị: Yêu cầu nhà xuất khẩu bổ sung xác nhận hoặc giải trình trước khi áp thuế suất 0% ACFTA.</span>
+                </li>
+              </ul>
+            </div>
+
+            <div class="alert-box warn">
+              <div class="alert-title">
+                <span>Đối chiếu chéo chứng từ (Rules Engine)</span>
+                <span class="mono">1 sai lệch · 4 khớp</span>
+              </div>
+              <ul class="alert-list">
+                <li>
+                  <strong>Lệch trọng lượng Gross Weight:</strong> Packing List ghi <span class="mono">2,480.0 kg</span> (sheet "PL", ô G14), trong khi Bill of Lading <span class="mono">COSU63918220</span> ghi <span class="mono">2,510.0 kg</span> (chênh <span class="mono">30.0 kg</span>).
+                  <span class="alert-cite">Hành động: Xác nhận lại với hãng tàu hoặc yêu cầu sửa Packing List trước khi truyền IDA.</span>
+                </li>
+                <li>
+                  <strong>Các trường đã khớp:</strong> Số kiện (<span class="mono">14 wooden cases</span>), Tổng trị giá (<span class="mono">$84,600.00</span>), Số Invoice (<span class="mono">INV-2026-119</span>), Xuất xứ (<span class="mono">CN</span>).
+                  <span class="alert-cite">Kiểm tra tự động bởi Deterministic Rules Engine (C#).</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Line Items Table + Evidence Drawer -->
+          <div class="review-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Chi tiết dòng hàng — Tên hàng chuẩn, Mã HS 8 số và Thuế suất</h2>
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <label for="regimeSelect" style="font-size:12.5px; color:var(--ink-muted);">Loại hình:</label>
+                  <select id="regimeSelect" class="select" style="padding:5px 8px; font-size:13px;">
+                    <option value="A12" selected>A12 — Nhập kinh doanh sản xuất</option>
+                    <option value="A11">A11 — Nhập kinh doanh tiêu dùng</option>
+                    <option value="E31">E31 — Nhập nguyên liệu SXXK</option>
+                    <option value="E21">E21 — Nhập nguyên liệu gia công</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="table-wrap">
+                <table id="lineItemsTable">
+                  <thead>
+                    <tr>
+                      <th style="width:42px;">STT</th>
+                      <th style="min-width:260px;">Tên hàng chuẩn VNACCS (chỉnh trực tiếp)</th>
+                      <th style="width:155px;">Mã HS 8 số</th>
+                      <th style="width:110px;">Thuế NK / VAT</th>
+                      <th style="width:130px;">Tình trạng</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lineItemsBody">
+                    <!-- Rendered by JS -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Right Evidence Drawer -->
+            <aside class="evidence-card" id="evidenceDrawer" aria-label="Căn cứ phân loại dòng hàng">
+              <div class="evidence-section">
+                <h3 id="evTitle">Căn cứ dòng 1</h3>
+                <p id="evRawText" style="margin:0; font-size:12.5px; color:var(--ink-secondary);"></p>
+                <span id="evProvenance" class="alert-cite"></span>
+              </div>
+
+              <div class="evidence-section">
+                <h3>Ứng viên mã HS (chọn để áp dụng)</h3>
+                <div id="evCandidates"></div>
+              </div>
+
+              <div class="evidence-section">
+                <h3>Lý do và lưu ý kiểm tra</h3>
+                <p id="evReasoning" style="margin:0; font-size:12.5px; color:var(--ink-secondary);"></p>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 2: SHIPMENTS QUEUE -->
+      <section class="screen" id="screen-shipments" aria-label="Danh sách lô hàng">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1>Danh sách lô hàng</h1>
+            <p class="topbar-sub">Theo dõi tiến độ phân tích chứng từ, vướng mắc chuyên ngành và trạng thái xuất ECUS</p>
+          </div>
+          <div class="topbar-actions">
+            <button class="btn btn-primary" data-goto="ingest" type="button">Tạo lô và tải chứng từ</button>
+          </div>
+        </header>
+
+        <div class="content">
+          <div class="filter-bar">
+            <input type="search" class="input input-search" id="shipSearch" placeholder="Tìm mã lô, tên khách hàng, số vận đơn..." />
+            <select class="select" id="shipDirFilter">
+              <option value="all">Tất cả chiều XNK</option>
+              <option value="Nhập">Nhập khẩu</option>
+              <option value="Xuất">Xuất khẩu</option>
+            </select>
+            <select class="select" id="shipStatusFilter">
+              <option value="all">Tất cả trạng thái</option>
+              <option value="block">Có vướng mắc</option>
+              <option value="warn">Cần rà soát</option>
+              <option value="clear">Sẵn sàng xuất ECUS</option>
+            </select>
+          </div>
+
+          <div class="ledger-strip" id="shipReconcileStrip">
+            <div class="ledger-cell">
+              <div class="ledger-label">Lô hàng đang hiển thị</div>
+              <div class="ledger-value mono" id="shipTotalCount">5</div>
+            </div>
+            <div class="ledger-cell">
+              <div class="ledger-label">Đang vướng chuyên ngành / lệch số</div>
+              <div class="ledger-value block mono" id="shipBlockCount">2</div>
+            </div>
+            <div class="ledger-cell">
+              <div class="ledger-label">Tổng số dòng hàng</div>
+              <div class="ledger-value mono" id="shipTotalLines">48</div>
+            </div>
+            <div class="ledger-cell">
+              <div class="ledger-label">Sẵn sàng xuất ECUS</div>
+              <div class="ledger-value clear mono" id="shipReadyCount">2</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã lô</th>
+                    <th>Khách hàng</th>
+                    <th>Chiều / Loại hình</th>
+                    <th>Chứng từ</th>
+                    <th class="num">Dòng hàng</th>
+                    <th>Trạng thái phân tích</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="shipmentsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 3: UPLOAD & INGEST -->
+      <section class="screen" id="screen-ingest" aria-label="Tải chứng từ mới">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1>Tạo lô hàng và phân tích bộ chứng từ</h1>
+            <p class="topbar-sub">Chấp nhận PDF scan, Excel nhiều sheet, ảnh chụp Invoice / Packing List / B/L / C/O / Catalog kỹ thuật</p>
+          </div>
+        </header>
+
+        <div class="content">
+          <div class="ingest-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Bộ chứng từ đầu vào</h2>
+                <span style="font-size:12px; color:var(--ink-muted);">Tự động nhận diện loại chứng từ</span>
+              </div>
+              <div class="panel-body">
+                <div class="dropzone">
+                  <h3>Kéo thả toàn bộ chứng từ của 1 lô hàng vào đây</h3>
+                  <p>Không cần chuẩn hóa template trước. Hỗ trợ PDF, XLSX, XLS, PNG, JPG (tối đa 50 MB/lô).</p>
+                  <button class="btn btn-secondary" id="btnAddSampleFile" type="button">Thêm file mẫu (Catalog CNC.pdf)</button>
+                </div>
+
+                <ul class="file-list" id="uploadFileList">
+                  <li>
+                    <span><strong>INV_2026_119_MinhPhat.pdf</strong> <span style="color:var(--ink-muted);">(Scan 300dpi · 1.8 MB)</span></span>
+                    <span class="status clear">Invoice</span>
+                  </li>
+                  <li>
+                    <span><strong>PackingList_CN_Feb26.xlsx</strong> <span style="color:var(--ink-muted);">(3 sheets · 245 KB)</span></span>
+                    <span class="status clear">Packing List</span>
+                  </li>
+                  <li>
+                    <span><strong>BL_COSU63918220.pdf</strong> <span style="color:var(--ink-muted);">(412 KB)</span></span>
+                    <span class="status clear">Bill of Lading</span>
+                  </li>
+                  <li>
+                    <span><strong>CO_FormE_26CN091124.jpg</strong> <span style="color:var(--ink-muted);">(Ảnh chụp · 2.1 MB)</span></span>
+                    <span class="status clear">C/O Form E</span>
+                  </li>
+                </ul>
+
+                <div class="step-track" id="pipelineTrack">
+                  <div class="step-box" data-step="1">1. Parse đa định dạng</div>
+                  <div class="step-box" data-step="2">2. Đối chiếu chéo số liệu</div>
+                  <div class="step-box" data-step="3">3. Tra lịch sử và AHTN</div>
+                  <div class="step-box" data-step="4">4. Quét vướng mắc HQ</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Bối cảnh nghiệp vụ (tùy chọn)</h2>
+              </div>
+              <div class="panel-body">
+                <div class="form-row">
+                  <label for="ingClient">Khách hàng ủy thác</label>
+                  <select id="ingClient" class="select">
+                    <option>Cty TNHH Cơ Khí Minh Phát (0312458910)</option>
+                    <option>Cty CP Dệt May An Phú (0108874321)</option>
+                    <option>Cty TNHH Điện Tử Hoàng Hà (2300912345)</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label for="ingDir">Chiều giao dịch</label>
+                  <select id="ingDir" class="select">
+                    <option value="import">Nhập khẩu (IDA)</option>
+                    <option value="export">Xuất khẩu (EDA)</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label for="ingRegimeHint">Nhóm loại hình dự kiến (AI sẽ kiểm chứng lại)</label>
+                  <select id="ingRegimeHint" class="select">
+                    <option>Tự động suy luận từ chứng từ</option>
+                    <option>Kinh doanh (A11 / A12 / B11)</option>
+                    <option>Gia công / SXXK (E21 / E31 / E52 / E62)</option>
+                  </select>
+                </div>
+                <div class="form-row">
+                  <label for="ingContract">Số hợp đồng gia công / Ghi chú mục đích sử dụng</label>
+                  <input id="ingContract" class="input" placeholder="Ví dụ: Nhập máy cũ về nhà máy tự sản xuất, không bán lại..." />
+                </div>
+                <button class="btn btn-primary" id="btnStartAnalysis" style="width:100%; justify-content:center;" type="button">Phân tích bộ chứng từ</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 4: TENANT MEMORY & SHARED KNOWLEDGE BASE -->
+      <section class="screen" id="screen-knowledge" aria-label="Bộ nhớ lịch sử và Biểu thuế">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1>Bộ nhớ lịch sử và Kho tri thức nền</h1>
+            <p class="topbar-sub">Cách ly tuyệt đối theo Tenant/Client · Quy tắc Biểu thuế AHTN và PTPL mới luôn ưu tiên ghi đè mã cũ</p>
+          </div>
+          <div class="topbar-actions">
+            <button class="btn btn-primary" id="btnImportEcus" type="button">Nạp lịch sử Excel từ ECUS5VNACCS</button>
+          </div>
+        </header>
+
+        <div class="content">
+          <div class="subtabs" role="tablist">
+            <button class="subtab" data-kbtab="tenant" aria-selected="true" type="button">Lịch sử doanh nghiệp (Tenant Memory)</button>
+            <button class="subtab" data-kbtab="shared" aria-selected="false" type="button">Biểu thuế AHTN 8 số & PTPL (Shared)</button>
+          </div>
+
+          <div id="kb-tenant">
+            <div class="filter-bar">
+              <input type="search" class="input input-search" id="kbSearch" placeholder="Tìm tên hàng, mã HS 8 số, số tờ khai cũ..." />
+            </div>
+            <div class="panel">
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Tên hàng gốc (Invoice)</th>
+                      <th>Tên hàng chuẩn đã thông quan</th>
+                      <th>Mã HS 8 số</th>
+                      <th>Loại hình</th>
+                      <th>Trạng thái đối chiếu AHTN</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>Horizontal CNC Lathe Model CK6150 (Used)</td>
+                      <td>Máy tiện CNC nằm ngang điều khiển số, model CK6150, năm SX 2019, hàng đã qua sử dụng</td>
+                      <td class="mono">8458.11.00</td>
+                      <td class="mono">A12</td>
+                      <td><span class="status clear">Hợp lệ AHTN 2026</span></td>
+                    </tr>
+                    <tr>
+                      <td>Carbide Insert CNMG120408</td>
+                      <td>Mảnh dao tiện hợp kim cứng chưa lắp ghép, mã CNMG120408, mới 100%</td>
+                      <td class="mono">8209.00.00</td>
+                      <td class="mono">A12</td>
+                      <td><span class="status clear">Hợp lệ AHTN 2026</span></td>
+                    </tr>
+                    <tr>
+                      <td>Servo Motor 1.5kW 220V AC</td>
+                      <td>Động cơ điện xoay chiều nhiều pha công suất 1.5kW, điện áp 220V, mới 100%</td>
+                      <td class="mono">8501.52.19</td>
+                      <td class="mono">E31</td>
+                      <td><span class="status warn">Lệch PTPL mới (TB 4120/TB-TCHQ)</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div id="kb-shared" style="display:none;">
+            <div class="panel">
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Mã HS 8 số</th>
+                      <th>Mô tả Biểu thuế AHTN VN</th>
+                      <th class="num">MFN</th>
+                      <th class="num">Form E</th>
+                      <th>Chính sách mặt hàng / KTCN</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">8458.11.00</td>
+                      <td>Máy tiện ngang loại điều khiển bằng số (CNC) gia công kim loại</td>
+                      <td class="num">0%</td>
+                      <td class="num">0%</td>
+                      <td>Nếu hàng cũ: QĐ 18/2019/QĐ-TTg (Giám định tuổi &lt; 10 năm)</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">8209.00.00</td>
+                      <td>Các tấm, thanh, đầu mút bằng gốm kim loại chưa lắp ghép dùng cho dụng cụ</td>
+                      <td class="num">0%</td>
+                      <td class="num">0%</td>
+                      <td>Không thuộc diện KTCN</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">8482.10.00</td>
+                      <td>Ổ bi (vòng bi cầu) dùng cho máy công nghiệp</td>
+                      <td class="num">3%</td>
+                      <td class="num">0%</td>
+                      <td>Kiểm tra nhãn hàng hóa (NĐ 43/2017)</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCREEN 5: 4-TIER EVAL HARNESS -->
+      <section class="screen" id="screen-eval" aria-label="Bảng đánh giá AI 4 tầng">
+        <header class="topbar">
+          <div class="topbar-title">
+            <h1>Đánh giá chất lượng AI (4-Tier Eval Harness)</h1>
+            <p class="topbar-sub">Tập chuẩn Golden Dataset: 40 lô hàng thực tế + 25 ca PTPL · Khung chấm điểm theo HSCodeComp & ExtractBench</p>
+          </div>
+          <div class="topbar-actions">
+            <button class="btn btn-secondary" id="btnRunEval" type="button">Chạy lại Eval mẫu</button>
+          </div>
+        </header>
+
+        <div class="content">
+          <div class="ledger-strip">
+            <div class="ledger-cell">
+              <div class="ledger-label">Tầng 1 · Bóc tách & Đối chiếu</div>
+              <div class="ledger-value clear mono">96.4%</div>
+              <div class="ledger-note">Phát hiện 19/20 lỗi lệch số cài sẵn</div>
+            </div>
+            <div class="ledger-cell">
+              <div class="ledger-label">Tầng 2 · HS8 Recall@3</div>
+              <div class="ledger-value mono">91.2%</div>
+              <div class="ledger-note">Top-1 HS8: 82.5% · HS6: 93.0%</div>
+            </div>
+            <div class="ledger-cell">
+              <div class="ledger-label">Tầng 3 · Vướng mắc Recall</div>
+              <div class="ledger-value clear mono">97.5%</div>
+              <div class="ledger-note">Mục tiêu ≥ 95% (phạt nặng False Negative)</div>
+            </div>
+            <div class="ledger-cell">
+              <div class="ledger-label">Tầng 4 · Tên hàng VNACCS</div>
+              <div class="ledger-value mono">4.4 / 5.0</div>
+              <div class="ledger-note">Rubric: Tên VN, model, công dụng, mới/cũ</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Độ chính xác phân cấp Mã HS (Tier 1 Fast Path + Tier 2 Deep Search)</h2>
+              <span class="mono" style="font-size:12px; color:var(--ink-muted);">Run #ev-20261229-01</span>
+            </div>
+            <div class="panel-body">
+              <div class="bar-row">
+                <span>HS2 (Chương)</span>
+                <div class="bar-track"><div class="bar-fill clear" style="width:98%"></div></div>
+                <span class="num">98.0%</span>
+              </div>
+              <div class="bar-row">
+                <span>HS4 (Nhóm)</span>
+                <div class="bar-track"><div class="bar-fill clear" style="width:95%"></div></div>
+                <span class="num">95.0%</span>
+              </div>
+              <div class="bar-row">
+                <span>HS6 (Phân nhóm)</span>
+                <div class="bar-track"><div class="bar-fill" style="width:93%"></div></div>
+                <span class="num">93.0%</span>
+              </div>
+              <div class="bar-row">
+                <span>HS8 AHTN VN (Top-1)</span>
+                <div class="bar-track"><div class="bar-fill warn" style="width:82.5%"></div></div>
+                <span class="num">82.5%</span>
+              </div>
+              <div class="bar-row">
+                <span>HS8 AHTN VN (Recall@3)</span>
+                <div class="bar-track"><div class="bar-fill clear" style="width:91.2%"></div></div>
+                <span class="num">91.2%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // --- Sample Domain Data ---
+    const FX_RATE = 25400;
+
+    const lineItems = [
+      {
+        id: 1,
+        raw: 'Horizontal CNC Lathe Machine, Model CK6150, Year 2019 (Used), 1 Set',
+        provenance: 'INV_2026_119_MinhPhat.pdf · Trang 1, dòng 1 · Trị giá: $62,000',
+        vnDesc: 'Máy tiện CNC nằm ngang gia công kim loại, model CK6150, năm sản xuất 2019, đã qua sử dụng',
+        valueUsd: 62000,
+        selectedHs: '8458.11.00',
+        status: 'block',
+        statusText: 'Vướng QĐ 18/2019',
+        reasoning: 'Khớp lịch sử nhập khẩu của Minh Phát (tờ khai 106182910210). Do chứng từ ghi "Used, Year 2019", Rules Engine kích hoạt quy định giám định máy móc cũ QĐ 18/2019/QĐ-TTg.',
+        candidates: [
+          { hs: '8458.11.00', mfn: 0, fta: 0, vat: 8, conf: 96, source: 'Lịch sử công ty + AHTN', desc: 'Máy tiện ngang, loại điều khiển bằng số (CNC)' },
+          { hs: '8458.19.90', mfn: 0, fta: 0, vat: 8, conf: 62, source: 'Biểu thuế AHTN', desc: 'Máy tiện ngang loại khác (không điều khiển số)' },
+          { hs: '8458.91.00', mfn: 0, fta: 0, vat: 8, conf: 48, source: 'Biểu thuế AHTN', desc: 'Máy tiện khác, loại điều khiển bằng số' }
+        ]
+      },
+      {
+        id: 2,
+        raw: 'Tungsten Carbide Cutting Inserts CNMG120408-PM, 2,000 PCS',
+        provenance: 'INV_2026_119_MinhPhat.pdf · Trang 1, dòng 2 · Trị giá: $14,200',
+        vnDesc: 'Mảnh dao tiện hợp kim cứng chưa lắp ghép, mã CNMG120408-PM, dùng cho máy tiện CNC, mới 100%',
+        valueUsd: 14200,
+        selectedHs: '8209.00.00',
+        status: 'clear',
+        statusText: 'Khớp lịch sử (98%)',
+        reasoning: 'Khớp chính xác mã hàng CNMG120408 trong bộ nhớ Tenant (đã thông quan 4 lần gần nhất). Không thuộc diện kiểm tra chuyên ngành.',
+        candidates: [
+          { hs: '8209.00.00', mfn: 0, fta: 0, vat: 8, conf: 98, source: 'Lịch sử công ty', desc: 'Tấm, thanh, đầu mút bằng gốm kim loại chưa lắp ghép' },
+          { hs: '8207.80.00', mfn: 3, fta: 0, vat: 8, conf: 54, source: 'Biểu thuế AHTN', desc: 'Dụng cụ dùng để tiện (đã lắp ghép)' }
+        ]
+      },
+      {
+        id: 3,
+        raw: 'Precision Spindle Ball Bearing 7014C/P4, 40 PCS',
+        provenance: 'INV_2026_119_MinhPhat.pdf · Trang 2, dòng 3 · Trị giá: $8,400',
+        vnDesc: 'Ổ bi cầu chính xác cho trục chính máy công cụ, ký hiệu 7014C/P4, mới 100%',
+        valueUsd: 8400,
+        selectedHs: '8482.10.00',
+        status: 'warn',
+        statusText: 'Độ tự tin 74% (Tier 2)',
+        reasoning: 'Mặt hàng mới chưa có trong lịch sử Minh Phát. Đã kích hoạt Tier 2 Deep Search theo chú giải Chương 84: ổ bi cầu chính xác phân vào 8482.10.00 (MFN 3%, Form E 0%). Cần xác nhận lại xem có phải ổ đũa hay ổ bi cầu.',
+        candidates: [
+          { hs: '8482.10.00', mfn: 3, fta: 0, vat: 8, conf: 74, source: 'Deep Search + AHTN', desc: 'Ổ bi (vòng bi cầu)' },
+          { hs: '8482.20.00', mfn: 3, fta: 0, vat: 8, conf: 68, source: 'Biểu thuế AHTN', desc: 'Ổ đũa hình côn, kể cả cụm côn và con lăn hình côn' },
+          { hs: '8482.50.00', mfn: 0, fta: 0, vat: 8, conf: 51, source: 'PTPL 1192/TB-TCHQ', desc: 'Ổ đũa hình trụ loại khác' }
+        ]
+      }
+    ];
+
+    const shipments = [
+      { id: 'SHP-2026-0842', client: 'Cty TNHH Cơ Khí Minh Phát', dir: 'Nhập', regime: 'A12', docs: '4 files (PDF, XLSX, JPG)', lines: 3, status: 'block', statusText: '2 vướng mắc · 1 lệch số' },
+      { id: 'SHP-2026-0841', client: 'Cty CP Dệt May An Phú', dir: 'Nhập', regime: 'E21', docs: '3 files (PDF, XLSX)', lines: 18, status: 'clear', statusText: 'Sẵn sàng xuất ECUS' },
+      { id: 'SHP-2026-0839', client: 'Cty TNHH Điện Tử Hoàng Hà', dir: 'Nhập', regime: 'E31', docs: '5 files (PDF, XLSX, Spec)', lines: 14, status: 'block', statusText: '1 vướng hợp quy BTTTT' },
+      { id: 'SHP-2026-0838', client: 'Cty CP Dệt May An Phú', dir: 'Xuất', regime: 'E52', docs: '2 files (XLSX, PDF)', lines: 9, status: 'clear', statusText: 'Sẵn sàng xuất ECUS' },
+      { id: 'SHP-2026-0835', client: 'Cty TNHH Cơ Khí Minh Phát', dir: 'Xuất', regime: 'B11', docs: '3 files (PDF)', lines: 4, status: 'warn', statusText: '1 dòng cần chốt HS8' }
+    ];
+
+    let activeLineId = 1;
+
+    // --- Toast Helper ---
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+    }
+
+    // --- Navigation ---
+    function switchScreen(screenId) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      const target = document.getElementById('screen-' + screenId);
+      if (target) target.classList.add('active');
+      document.querySelectorAll('.nav-btn').forEach(b => {
+        if (b.dataset.screen === screenId) b.setAttribute('aria-current', 'page');
+        else b.removeAttribute('aria-current');
+      });
+      document.getElementById('sidebarRail').classList.remove('open');
+      document.getElementById('mobileMenuBtn').setAttribute('aria-expanded', 'false');
+    }
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchScreen(btn.dataset.screen));
+    });
+
+    document.querySelectorAll('[data-goto]').forEach(btn => {
+      btn.addEventListener('click', () => switchScreen(btn.dataset.goto));
+    });
+
+    document.getElementById('mobileMenuBtn').addEventListener('click', function () {
+      const rail = document.getElementById('sidebarRail');
+      const open = rail.classList.toggle('open');
+      this.setAttribute('aria-expanded', String(open));
+    });
+
+    // --- Render Line Items & Reconcile Totals ---
+    function getSelectedCand(item) {
+      return item.candidates.find(c => c.hs === item.selectedHs) || item.candidates[0];
+    }
+
+    function updateTotalTax() {
+      let totalVnd = 0;
+      lineItems.forEach(item => {
+        const cand = getSelectedCand(item);
+        const baseVnd = item.valueUsd * FX_RATE;
+        const importTax = baseVnd * (cand.fta / 100);
+        const vat = (baseVnd + importTax) * (cand.vat / 100);
+        totalVnd += importTax + vat;
+      });
+      document.getElementById('totalTaxDisplay').textContent = Math.round(totalVnd).toLocaleString('en-US') + ' VND';
+    }
+
+    function renderEvidence(itemId) {
+      activeLineId = itemId;
+      const item = lineItems.find(i => i.id === itemId);
+      if (!item) return;
+      document.getElementById('evTitle').textContent = 'Căn cứ dòng ' + item.id;
+      document.getElementById('evRawText').textContent = item.raw;
+      document.getElementById('evProvenance').textContent = item.provenance;
+      document.getElementById('evReasoning').textContent = item.reasoning;
+
+      const wrap = document.getElementById('evCandidates');
+      wrap.innerHTML = '';
+      item.candidates.forEach(c => {
+        const div = document.createElement('div');
+        div.className = 'cand-item' + (c.hs === item.selectedHs ? ' active' : '');
+        div.innerHTML = `
+          <div class="cand-top">
+            <span class="mono" style="font-weight:700;">${c.hs}</span>
+            <span class="mono" style="font-size:12px; color:var(--ink-muted);">${c.conf}% · ${c.source}</span>
+          </div>
+          <p class="cand-desc">${c.desc} (MFN ${c.mfn}%, Form E ${c.fta}%, VAT ${c.vat}%)</p>
+        `;
+        div.addEventListener('click', () => {
+          item.selectedHs = c.hs;
+          renderLineItems();
+          renderEvidence(item.id);
+          updateTotalTax();
+          showToast('Đã cập nhật mã HS dòng ' + item.id + ' thành ' + c.hs + ' và tính lại thuế.');
+        });
+        wrap.appendChild(div);
+      });
+    }
+
+    function renderLineItems() {
+      const tbody = document.getElementById('lineItemsBody');
+      tbody.innerHTML = '';
+      lineItems.forEach(item => {
+        const cand = getSelectedCand(item);
+        const tr = document.createElement('tr');
+        tr.className = 'clickable' + (item.id === activeLineId ? ' selected-row' : '');
+        tr.innerHTML = `
+          <td class="mono">${item.id}</td>
+          <td>
+            <textarea class="inline-edit" rows="2" aria-label="Tên hàng chuẩn dòng ${item.id}">${item.vnDesc}</textarea>
+            <span class="source-tag">Gốc: ${item.raw}</span>
+          </td>
+          <td>
+            <select class="hs-select" aria-label="Mã HS dòng ${item.id}">
+              ${item.candidates.map(c => `<option value="${c.hs}" ${c.hs === item.selectedHs ? 'selected' : ''}>${c.hs}</option>`).join('')}
+            </select>
+            <span class="source-tag">${cand.source} (${cand.conf}%)</span>
+          </td>
+          <td class="mono">
+            NK ${cand.fta}%<br/>
+            <span style="color:var(--ink-muted); font-size:12px;">VAT ${cand.vat}%</span>
+          </td>
+          <td><span class="status ${item.status}">${item.statusText}</span></td>
+        `;
+        tr.addEventListener('click', (e) => {
+          if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+          renderEvidence(item.id);
+          renderLineItems();
+        });
+        const sel = tr.querySelector('select');
+        sel.addEventListener('change', (e) => {
+          item.selectedHs = e.target.value;
+          renderEvidence(item.id);
+          renderLineItems();
+          updateTotalTax();
+          showToast('Đã đổi mã HS dòng ' + item.id + ' sang ' + item.selectedHs);
+        });
+        const ta = tr.querySelector('textarea');
+        ta.addEventListener('input', (e) => { item.vnDesc = e.target.value; });
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Regime selector effect
+    document.getElementById('regimeSelect').addEventListener('change', (e) => {
+      document.getElementById('regimeDisplay').textContent = e.target.value;
+      showToast('Đã chuyển loại hình lô hàng sang ' + e.target.value);
+    });
+
+    document.getElementById('btnApproveExport').addEventListener('click', () => {
+      showToast('Đã lưu 3 dòng hàng vào Bộ nhớ Minh Phát và xuất file ECUS_IDA_SHP-2026-0842.xlsx.');
+    });
+
+    document.getElementById('btnReRunDeep').addEventListener('click', () => {
+      showToast('Đang đẩy dòng 3 (độ tự tin 74%) sang Python Worker qua RabbitMQ để chạy Deep Search.');
+    });
+
+    // --- Shipments Table + Live Filter Reconciliation ---
+    function renderShipments() {
+      const q = document.getElementById('shipSearch').value.trim().toLowerCase();
+      const dir = document.getElementById('shipDirFilter').value;
+      const st = document.getElementById('shipStatusFilter').value;
+
+      const filtered = shipments.filter(s => {
+        if (dir !== 'all' && s.dir !== dir) return false;
+        if (st !== 'all' && s.status !== st) return false;
+        if (q && !(s.id.toLowerCase().includes(q) || s.client.toLowerCase().includes(q) || s.regime.toLowerCase().includes(q))) return false;
+        return true;
+      });
+
+      document.getElementById('shipTotalCount').textContent = filtered.length;
+      document.getElementById('shipBlockCount').textContent = filtered.filter(s => s.status === 'block').length;
+      document.getElementById('shipTotalLines').textContent = filtered.reduce((acc, s) => acc + s.lines, 0);
+      document.getElementById('shipReadyCount').textContent = filtered.filter(s => s.status === 'clear').length;
+
+      const tbody = document.getElementById('shipmentsBody');
+      tbody.innerHTML = '';
+      filtered.forEach(s => {
+        const tr = document.createElement('tr');
+        tr.className = 'clickable';
+        tr.innerHTML = `
+          <td class="mono" style="font-weight:600;">${s.id}</td>
+          <td>${s.client}</td>
+          <td>${s.dir} · <span class="mono" style="font-weight:600;">${s.regime}</span></td>
+          <td style="color:var(--ink-muted);">${s.docs}</td>
+          <td class="num">${s.lines}</td>
+          <td><span class="status ${s.status}">${s.statusText}</span></td>
+          <td><button class="btn btn-secondary btn-sm" type="button">Mở bàn duyệt</button></td>
+        `;
+        tr.querySelector('button').addEventListener('click', () => switchScreen('review'));
+        tbody.appendChild(tr);
+      });
+    }
+
+    ['shipSearch', 'shipDirFilter', 'shipStatusFilter'].forEach(id => {
+      document.getElementById(id).addEventListener('input', renderShipments);
+      document.getElementById(id).addEventListener('change', renderShipments);
+    });
+
+    // --- Upload Simulation ---
+    document.getElementById('btnAddSampleFile').addEventListener('click', () => {
+      const ul = document.getElementById('uploadFileList');
+      const li = document.createElement('li');
+      li.innerHTML = '<span><strong>Catalog_CK6150_Spec.pdf</strong> <span style="color:var(--ink-muted);">(3.4 MB)</span></span><span class="status clear">Spec kỹ thuật</span>';
+      ul.appendChild(li);
+      showToast('Đã thêm Catalog_CK6150_Spec.pdf vào bộ chứng từ.');
+    });
+
+    document.getElementById('btnStartAnalysis').addEventListener('click', () => {
+      const steps = document.querySelectorAll('#pipelineTrack .step-box');
+      steps.forEach(s => s.classList.remove('done', 'running'));
+      let i = 0;
+      const tick = () => {
+        if (i > 0) {
+          steps[i - 1].classList.remove('running');
+          steps[i - 1].classList.add('done');
+        }
+        if (i < steps.length) {
+          steps[i].classList.add('running');
+          i++;
+          setTimeout(tick, 450);
+        } else {
+          showToast('Phân tích hoàn tất. Đang mở Bàn duyệt nghiệp vụ.');
+          setTimeout(() => switchScreen('review'), 500);
+        }
+      };
+      tick();
+    });
+
+    // --- Knowledge Subtabs ---
+    document.querySelectorAll('.subtab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.subtab').forEach(t => t.setAttribute('aria-selected', 'false'));
+        tab.setAttribute('aria-selected', 'true');
+        document.getElementById('kb-tenant').style.display = tab.dataset.kbtab === 'tenant' ? 'block' : 'none';
+        document.getElementById('kb-shared').style.display = tab.dataset.kbtab === 'shared' ? 'block' : 'none';
+      });
+    });
+
+    document.getElementById('btnImportEcus').addEventListener('click', () => {
+      showToast('Sẵn sàng nhận file Excel lịch sử tờ khai xuất từ ECUS5VNACCS để lập chỉ mục pgvector.');
+    });
+
+    document.getElementById('btnRunEval').addEventListener('click', () => {
+      showToast('Đã xếp hàng chạy lại bộ Eval 4 tầng trên 40 lô chuẩn (Python Worker).');
+    });
+
+    // --- Init ---
+    renderLineItems();
+    renderEvidence(1);
+    updateTotalTax();
+    renderShipments();
+  </script>
+</body>
+</html>
