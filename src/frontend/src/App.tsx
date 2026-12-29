@@ -5,6 +5,7 @@ import { KnowledgeMemoryPage } from './pages/KnowledgeMemoryPage';
 import { ReviewWorkspacePage } from './pages/ReviewWorkspacePage';
 import { ShipmentsListPage } from './pages/ShipmentsListPage';
 import { UploadShipmentPage } from './pages/UploadShipmentPage';
+import { toFriendlyError } from './utils/friendlyErrors';
 
 type ScreenId = 'review' | 'shipments' | 'upload' | 'memory' | 'eval';
 
@@ -13,9 +14,9 @@ const TOKEN_STORAGE_KEY = 'portklar_jwt_token';
 const NAV_ITEMS: Array<{ id: ScreenId; label: string }> = [
   { id: 'review', label: 'Bàn duyệt nghiệp vụ' },
   { id: 'shipments', label: 'Danh sách lô hàng' },
-  { id: 'upload', label: 'Tải chứng từ mới' },
+  { id: 'upload', label: 'Tạo hồ sơ mới' },
   { id: 'memory', label: 'Bộ nhớ & Biểu thuế' },
-  { id: 'eval', label: 'Đánh giá AI 4 tầng' },
+  { id: 'eval', label: 'Đánh giá độ chính xác AI' },
 ];
 
 export function App() {
@@ -81,7 +82,14 @@ export function App() {
       }
       setToken(res.token);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Đăng nhập thất bại.');
+      setAuthError(
+        toFriendlyError(
+          err,
+          authMode === 'login'
+            ? 'Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra và thử lại.'
+            : 'Chưa thể tạo tài khoản. Vui lòng kiểm tra thông tin và thử lại.',
+        ),
+      );
     } finally {
       setAuthBusy(false);
     }
@@ -120,12 +128,12 @@ export function App() {
       >
         <div className="panel" style={{ width: '100%', maxWidth: 420 }}>
           <div className="panel-head" style={{ background: 'var(--brand-navy)', color: '#fff' }}>
-            <h2 style={{ color: '#fff' }}>Portklar Workbench</h2>
-            <span className="brand-env">MVP</span>
+            <h2 style={{ color: '#fff' }}>Portklar</h2>
+            <span className="brand-env">Hải quan</span>
           </div>
           <div className="panel-body">
             <p style={{ marginTop: 0, fontSize: 13, color: 'var(--ink-muted)' }}>
-              Đăng nhập vào bàn phân tích nghiệp vụ hải quan AI &amp; xuất ECUS.
+              Đăng nhập để kiểm tra chứng từ, gợi ý mã HS và xuất file nhập ECUS.
             </p>
             {authError && (
               <div className="banner banner-block" role="alert">
@@ -196,7 +204,7 @@ export function App() {
       <aside className="rail" aria-label="Điều hướng chính">
         <div className="rail-brand">
           <span className="brand-name">Portklar</span>
-          <span className="brand-env">VNACCS</span>
+          <span className="brand-env">Hải quan</span>
         </div>
 
         <div className="rail-tenant">
@@ -230,7 +238,7 @@ export function App() {
         </nav>
 
         <div className="rail-footer">
-          <strong>Maritime Manifest Ledger</strong>
+          <strong>Trợ lý chứng từ hải quan</strong>
           <button
             type="button"
             className="btn btn-ghost btn-sm"

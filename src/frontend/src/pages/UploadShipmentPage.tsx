@@ -5,6 +5,11 @@ import {
   unpackArchiveSafe,
   type UnpackedFile,
 } from '../utils/archiveUnpacker';
+import {
+  friendlyFileType,
+  toFriendlyArchiveError,
+  toFriendlyError,
+} from '../utils/friendlyErrors';
 
 interface UploadShipmentPageProps {
   api: PortklarApiClient;
@@ -82,7 +87,9 @@ export function UploadShipmentPage({
       setShowCreateClient(false);
       setNotice(`Đã tạo khách hàng mới: ${client.name} (${client.taxCode}).`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Tạo khách hàng thất bại.');
+      setError(
+        toFriendlyError(err, 'Chưa tạo được khách hàng mới. Vui lòng kiểm tra lại tên và mã số thuế.'),
+      );
     } finally {
       setBusy(false);
     }
@@ -105,10 +112,15 @@ export function UploadShipmentPage({
           nextFiles.push(...unpacked);
         } catch (err) {
           if (err instanceof ArchiveSecurityError) {
-            setError(`Từ chối tệp nén "${file.name}" (${err.code}): ${err.message}`);
+            setError(toFriendlyArchiveError(err.code, file.name));
             return;
           }
-          setError(err instanceof Error ? err.message : 'Lỗi giải nén tệp ZIP.');
+          setError(
+            toFriendlyError(
+              err,
+              `Không mở được file nén "${file.name}". Vui lòng kiểm tra file .zip hoặc tải lên từng chứng từ riêng.`,
+            ),
+          );
           return;
         }
       } else {
@@ -123,7 +135,7 @@ export function UploadShipmentPage({
     }
 
     setQueuedFiles((prev) => [...prev, ...nextFiles]);
-    setNotice(`Đã tiếp nhận ${nextFiles.length} chứng từ hợp lệ (tự động giải nén ZIP an toàn).`);
+    setNotice(`Đã nhận ${nextFiles.length} file chứng từ (đã tự động mở file nén .zip).`);
   }
 
   function handleDrop(e: DragEvent<HTMLDivElement>) {
@@ -162,10 +174,10 @@ export function UploadShipmentPage({
         currency,
       });
 
-      setProgress({ percent: 40, message: `Đang tải ${queuedFiles.length} chứng từ lên R2...` });
+      setProgress({ percent: 40, message: `Đang tải ${queuedFiles.length} chứng từ lên hệ thống...` });
       await api.uploadDocuments(shipment.id, queuedFiles);
 
-      setProgress({ percent: 65, message: 'Đang chạy AI phân tích & áp mã HS...' });
+      setProgress({ percent: 65, message: 'Đang đọc chứng từ và gợi ý mã HS...' });
       pollTimerRef.current = window.setInterval(() => {
         void api
           .getShipmentStatus(shipment.id)
@@ -186,7 +198,9 @@ export function UploadShipmentPage({
       setProgress({ percent: st.percent || 100, message: st.message });
       onShipmentReady(shipment.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xử lý lô hàng thất bại.');
+      setError(
+        toFriendlyError(err, 'Chưa hoàn tất được việc tạo hồ sơ và phân tích. Vui lòng thử lại.'),
+      );
       setProgress(null);
     } finally {
       if (pollTimerRef.current !== null) {
@@ -214,19 +228,24 @@ export function UploadShipmentPage({
       setNotice(`Đã nhập lô hàng từ XML (${res.lineCount} dòng hàng, ${res.warningCount} cảnh báo).`);
       onShipmentReady(res.shipmentId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Nhập XML Portklar thất bại.');
+      setError(
+        toFriendlyError(
+          err,
+          'Chưa đọc được file Portklar (.xml). Vui lòng kiểm tra lại nội dung đã dán.',
+        ),
+      );
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section aria-label="Tải chứng từ mới">
+    <section aria-label="Tạo hồ sơ mới">
       <header className="topbar">
         <div className="topbar-title">
-          <h1>Tải chứng từ mới</h1>
+          <h1>Tạo hồ sơ mới</h1>
           <p className="topbar-sub">
-            Kéo thả bộ chứng từ PDF, Excel, ảnh hoặc tệp .zip nhiều lớp (giải nén an toàn tại trình duyệt)
+            1. Chọn khách hàng → 2. Kéo thả file chứng từ / file .zip → 3. Bấm Phân tích
           </p>
         </div>
       </header>
@@ -328,8 +347,8 @@ export function UploadShipmentPage({
                     setRegimeCode(nextDir === 'IMPORT' ? 'A11' : 'B11');
                   }}
                 >
-                  <option value="IMPORT">Nhập khẩu (IMPORT)</option>
-                  <option value="EXPORT">Xuất khẩu (EXPORT)</option>
+                  <option value="IMPORT">Nhập khẩu</option>
+                  <option value="EXPORT">Xuất khẩu</option>
                 </select>
               </div>
               <div className="field-row">
@@ -351,7 +370,7 @@ export function UploadShipmentPage({
                 </select>
               </div>
               <div className="field-row">
-                <label htmlFor="upload-incoterms">Incoterms</label>
+                <label htmlFor="upload-incoterms">Điều kiện giao hàng (Incoterms)</label>
                 <input
                   id="upload-incoterms"
                   className="input mono"
@@ -374,7 +393,7 @@ export function UploadShipmentPage({
 
         <div className="panel">
           <div className="panel-head">
-            <h2>2. Bộ chứng từ đầu vào (tối đa 3 lớp .zip / 50 MB)</h2>
+            <h2>2. Kéo thả file chứng từ / file .zip</h2>
             {queuedFiles.length > 0 && (
               <button
                 type="button"
@@ -396,9 +415,9 @@ export function UploadShipmentPage({
               onDrop={handleDrop}
               onClick={() => fileInputRef.current?.click()}
             >
-              <strong>Kéo thả chứng từ hoặc tệp .zip vào đây</strong>
+              <strong>Kéo thả chứng từ hoặc file .zip vào đây</strong>
               <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ink-muted)' }}>
-                Chống zip-slip, chặn zip-bomb (&gt;50 MB), giữ nguyên tên tệp tiếng Việt UTF-8
+                Hỗ trợ PDF, Excel, ảnh chụp và file .zip nén nhiều lớp (tối đa 50 MB, giữ nguyên tên file tiếng Việt)
               </p>
               <input
                 ref={fileInputRef}
@@ -414,9 +433,9 @@ export function UploadShipmentPage({
                 <table>
                   <thead>
                     <tr>
-                      <th>Tên tệp</th>
-                      <th>Đường dẫn trong gói nén</th>
-                      <th>Loại tệp</th>
+                      <th>Tên file</th>
+                      <th>Vị trí trong file nén</th>
+                      <th>Định dạng</th>
                       <th className="num">Dung lượng</th>
                     </tr>
                   </thead>
@@ -426,11 +445,11 @@ export function UploadShipmentPage({
                         <td>
                           <strong>{f.name}</strong>
                         </td>
-                        <td className="mono" style={{ fontSize: 12 }}>
+                        <td style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
                           {f.path}
                         </td>
-                        <td className="mono" style={{ fontSize: 12 }}>
-                          {f.contentType}
+                        <td style={{ fontSize: 12.5 }}>
+                          {friendlyFileType(f.contentType, f.name)}
                         </td>
                         <td className="num">{formatBytes(f.sizeBytes)}</td>
                       </tr>
@@ -458,7 +477,7 @@ export function UploadShipmentPage({
                 disabled={busy}
                 onClick={handleCreateAndAnalyze}
               >
-                {busy ? 'Đang xử lý...' : 'Tạo lô & Chạy phân tích AI'}
+                {busy ? 'Đang xử lý...' : 'Tạo hồ sơ & Phân tích'}
               </button>
             </div>
           </div>
@@ -466,16 +485,19 @@ export function UploadShipmentPage({
 
         <div className="panel">
           <div className="panel-head">
-            <h2>3. Nhập nhanh từ Portklar Open XML</h2>
+            <h2>Mở lại hồ sơ từ file Portklar (.xml)</h2>
           </div>
           <div className="panel-body">
+            <p style={{ marginTop: 0, fontSize: 13, color: 'var(--ink-muted)' }}>
+              Không bắt buộc: dùng khi bạn muốn mở lại một hồ sơ đã lưu dưới dạng file Portklar (.xml).
+            </p>
             <div className="field-row">
-              <label htmlFor="xml-import-box">Nội dung XML</label>
+              <label htmlFor="xml-import-box">Nội dung file Portklar (.xml)</label>
               <textarea
                 id="xml-import-box"
                 className="textarea mono"
                 rows={4}
-                placeholder="<PortklarDeclaration>...</PortklarDeclaration>"
+                placeholder="Dán nội dung từ file .xml đã lưu..."
                 value={xmlText}
                 onChange={(e) => setXmlText(e.target.value)}
               />
@@ -487,7 +509,7 @@ export function UploadShipmentPage({
                 disabled={busy}
                 onClick={handleImportXml}
               >
-                Nhập Portklar XML
+                Mở hồ sơ từ file .xml
               </button>
             </div>
           </div>

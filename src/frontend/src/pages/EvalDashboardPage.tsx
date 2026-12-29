@@ -1,50 +1,50 @@
 const TIER_METRICS = [
   {
-    tier: 'Tầng 1',
-    name: 'Trích xuất chứng từ & đối chiếu chéo',
-    metric: 'Độ chính xác trường Header & số lượng dòng',
+    tier: 'Bước 1',
+    name: 'Đọc chứng từ & đối chiếu chéo',
+    metric: 'Độ chính xác thông tin chung & số dòng hàng',
     target: '≥ 95%',
     current: '96.2%',
     status: 'clear' as const,
-    note: 'Kiểm tra Invoice / Packing List / B/L',
+    note: 'Kiểm tra Hóa đơn thương mại, Packing List và Vận đơn (B/L)',
   },
   {
-    tier: 'Tầng 2',
-    name: 'Đề xuất mã HS 8 số (Hybrid RAG + LLM)',
-    metric: 'Top-1 / Top-3 HS8 Accuracy',
-    target: 'Top-3 ≥ 90%',
+    tier: 'Bước 2',
+    name: 'Gợi ý mã HS 8 số',
+    metric: 'Tỷ lệ nằm trong 3 mã HS gợi ý đầu',
+    target: '≥ 90%',
     current: '92.5%',
     status: 'clear' as const,
-    note: 'Kết hợp pgvector + FTS biểu thuế AHTN + Bộ nhớ QĐT',
+    note: 'Kết hợp Biểu thuế AHTN và lịch sử tờ khai đã thông quan',
   },
   {
-    tier: 'Tầng 3',
-    name: 'Phân bổ phí địa phương & tính trị giá HQ',
-    metric: 'Sai lệch số học trị giá / thuế',
+    tier: 'Bước 3',
+    name: 'Phân bổ phí & tính trị giá hải quan',
+    metric: 'Sai lệch tiền thuế / trị giá',
     target: '0 VND',
     current: '0 VND',
     status: 'clear' as const,
-    note: 'Tách biệt hoàn toàn bằng Rule Engine tất định',
+    note: 'Tính toán bằng công thức cố định, không để AI tự cộng trừ',
   },
   {
-    tier: 'Tầng 4',
-    name: 'Cảnh báo chính sách chuyên ngành',
-    metric: 'Tỷ lệ phát hiện chứng từ kiểm tra chuyên ngành',
+    tier: 'Bước 4',
+    name: 'Cảnh báo giấy phép chuyên ngành',
+    metric: 'Tỷ lệ phát hiện mặt hàng cần kiểm tra',
     target: '≥ 98%',
     current: '94.0%',
     status: 'warn' as const,
-    note: 'Cần bổ sung thêm mẫu Golden Dataset về QCVN',
+    note: 'Cần bổ sung thêm hồ sơ mẫu về quy chuẩn kỹ thuật (QCVN)',
   },
 ];
 
 export function EvalDashboardPage() {
   return (
-    <section aria-label="Đánh giá AI 4 tầng">
+    <section aria-label="Đánh giá độ chính xác AI">
       <header className="topbar">
         <div className="topbar-title">
-          <h1>Đánh giá AI 4 tầng</h1>
+          <h1>Đánh giá độ chính xác AI</h1>
           <p className="topbar-sub">
-            Theo dõi chất lượng trên Golden Dataset v1 đã ẩn danh trước khi mở rộng triển khai thực tế
+            Theo dõi mức độ chính xác của hệ thống trên bộ hồ sơ mẫu đã ẩn thông tin khách hàng
           </p>
         </div>
       </header>
@@ -52,38 +52,38 @@ export function EvalDashboardPage() {
       <div className="content">
         <div className="ledger-strip">
           <div className="ledger-cell">
-            <div className="ledger-label">Bộ dữ liệu chuẩn</div>
-            <div className="ledger-value mono">Golden v1</div>
-            <div className="ledger-note">Đã ẩn danh MST &amp; SĐT</div>
+            <div className="ledger-label">Hồ sơ kiểm tra mẫu</div>
+            <div className="ledger-value mono">Bộ mẫu v1</div>
+            <div className="ledger-note">Đã ẩn mã số thuế &amp; SĐT</div>
           </div>
           <div className="ledger-cell">
-            <div className="ledger-label">Số tầng đánh giá</div>
+            <div className="ledger-label">Hạng mục kiểm tra</div>
             <div className="ledger-value mono">4 / 4</div>
           </div>
           <div className="ledger-cell">
-            <div className="ledger-label">Top-3 HS8 Accuracy</div>
+            <div className="ledger-label">Gợi ý đúng mã HS (trong 3 mã)</div>
             <div className="ledger-value clear mono">92.5%</div>
           </div>
           <div className="ledger-cell">
-            <div className="ledger-label">Sai lệch số học</div>
+            <div className="ledger-label">Sai lệch tiền thuế / trị giá</div>
             <div className="ledger-value clear mono">0 VND</div>
           </div>
         </div>
 
         <div className="panel">
           <div className="panel-head">
-            <h2>Tổng hợp chỉ số 4 tầng</h2>
+            <h2>Kết quả kiểm tra theo từng bước</h2>
             <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-              Cập nhật từ evals/ harness Python
+              Cập nhật từ lần kiểm tra tự động gần nhất
             </span>
           </div>
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Tầng</th>
-                  <th>Hạng mục đánh giá</th>
-                  <th>Chỉ số chính</th>
+                  <th>Bước</th>
+                  <th>Hạng mục kiểm tra</th>
+                  <th>Tiêu chí đo</th>
                   <th className="num">Mục tiêu</th>
                   <th className="num">Hiện tại</th>
                   <th>Đánh giá</th>

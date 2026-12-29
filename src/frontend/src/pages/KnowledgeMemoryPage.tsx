@@ -5,6 +5,23 @@ import type {
   PortklarApiClient,
   TariffLookupResponse,
 } from '../api/client';
+import { toFriendlyError } from '../utils/friendlyErrors';
+
+function memorySourceLabel(sourceType: string): string {
+  switch (sourceType.toUpperCase()) {
+    case 'ECUS_IMPORT':
+    case 'ECUS_QDTQ':
+    case 'ECUS':
+      return 'Nhập từ Excel ECUS';
+    case 'APPROVED_SHIPMENT':
+    case 'SHIPMENT_APPROVED':
+      return 'Từ hồ sơ đã duyệt';
+    case 'MANUAL':
+      return 'Nhập thủ công';
+    default:
+      return sourceType;
+  }
+}
 
 interface KnowledgeMemoryPageProps {
   api: PortklarApiClient;
@@ -40,7 +57,9 @@ export function KnowledgeMemoryPage({
       const res = await api.listMemory(q);
       setMemoryItems(res.items);
     } catch (err) {
-      setMemoryError(err instanceof Error ? err.message : 'Không thể tải bộ nhớ khách hàng.');
+      setMemoryError(
+        toFriendlyError(err, 'Không tải được lịch sử phân loại của khách hàng. Vui lòng thử lại.'),
+      );
     }
   }
 
@@ -56,7 +75,9 @@ export function KnowledgeMemoryPage({
       const res = await api.lookupTariff(hsQuery);
       setTariffResult(res);
     } catch (err) {
-      setTariffError(err instanceof Error ? err.message : 'Không tìm thấy mã HS8.');
+      setTariffError(
+        toFriendlyError(err, 'Không tìm thấy mã HS 8 số này trong biểu thuế. Vui lòng kiểm tra lại.'),
+      );
     }
   }
 
@@ -68,11 +89,16 @@ export function KnowledgeMemoryPage({
     try {
       const res = await api.importEcusMemory(file, importClientId || undefined);
       setImportNotice(
-        `Đã nhập ${res.imported} dòng lịch sử QĐT ECUS (${res.direction}, tờ khai ${res.declarationNo}).`,
+        `Đã lưu ${res.imported} dòng lịch sử tờ khai ECUS (${res.direction === 'IMPORT' ? 'Nhập khẩu' : 'Xuất khẩu'}, số tờ khai ${res.declarationNo}).`,
       );
       await loadMemory(memoryQuery);
     } catch (err) {
-      setMemoryError(err instanceof Error ? err.message : 'Nhập Excel QĐT ECUS thất bại.');
+      setMemoryError(
+        toFriendlyError(
+          err,
+          'Chưa đọc được file Excel ECUS. Vui lòng kiểm tra đúng định dạng .xlsx hoặc .xls xuất từ ECUS.',
+        ),
+      );
     } finally {
       setBusy(false);
     }
@@ -93,7 +119,7 @@ export function KnowledgeMemoryPage({
         {/* AHTN HS8 Lookup */}
         <div className="panel">
           <div className="panel-head">
-            <h2>Tra cứu Biểu thuế AHTN (HS8)</h2>
+            <h2>Tra cứu Biểu thuế AHTN (mã HS 8 số)</h2>
           </div>
           <div className="panel-body">
             <form className="filter-bar" onSubmit={handleLookupTariff}>
@@ -105,7 +131,7 @@ export function KnowledgeMemoryPage({
                 onChange={(e) => setHsQuery(e.target.value)}
               />
               <button type="submit" className="btn btn-primary">
-                Tra cứu HS8
+                Tra cứu mã HS
               </button>
             </form>
 
@@ -119,17 +145,17 @@ export function KnowledgeMemoryPage({
               <div>
                 <div className="ledger-strip">
                   <div className="ledger-cell">
-                    <div className="ledger-label">Mã HS8</div>
+                    <div className="ledger-label">Mã HS 8 số</div>
                     <div className="ledger-value mono">{tariffResult.item.hs8}</div>
                   </div>
                   <div className="ledger-cell">
-                    <div className="ledger-label">Thuế MFN</div>
+                    <div className="ledger-label">Thuế NK ưu đãi (MFN)</div>
                     <div className="ledger-value mono">
                       {tariffResult.item.mfnRate ?? '—'}%
                     </div>
                   </div>
                   <div className="ledger-cell">
-                    <div className="ledger-label">Thuế VAT</div>
+                    <div className="ledger-label">Thuế GTGT (VAT)</div>
                     <div className="ledger-value mono">
                       {tariffResult.item.vatRate ?? '—'}%
                     </div>
@@ -162,9 +188,12 @@ export function KnowledgeMemoryPage({
         {/* ECUS QDTQ Excel Importer */}
         <div className="panel">
           <div className="panel-head">
-            <h2>Nhập lịch sử QĐT ECUS (Excel)</h2>
+            <h2>Nhập lịch sử tờ khai ECUS (file Excel)</h2>
           </div>
           <div className="panel-body">
+            <p style={{ marginTop: 0, fontSize: 13, color: 'var(--ink-muted)' }}>
+              Tải lên file Excel xuất từ phần mềm ECUS (tờ khai đã thông quan) để hệ thống ghi nhớ cách áp mã HS cho từng khách hàng.
+            </p>
             {importNotice && (
               <div className="banner banner-clear" role="status">
                 <span>{importNotice}</span>
@@ -198,10 +227,10 @@ export function KnowledgeMemoryPage({
           </div>
         </div>
 
-        {/* Tenant Memory Table */}
+        {/* Customer Classification History Table */}
         <div className="panel">
           <div className="panel-head">
-            <h2>Bộ nhớ phân loại của khách hàng ({memoryItems.length})</h2>
+            <h2>Lịch sử phân loại mã HS của khách hàng ({memoryItems.length})</h2>
             <form
               style={{ display: 'flex', gap: 8 }}
               onSubmit={(e) => {
@@ -212,7 +241,7 @@ export function KnowledgeMemoryPage({
               <input
                 type="search"
                 className="input"
-                placeholder="Tìm mô tả hàng hoặc HS8..."
+                placeholder="Tìm tên hàng hoặc mã HS..."
                 value={memoryQuery}
                 onChange={(e) => setMemoryQuery(e.target.value)}
               />
@@ -226,7 +255,7 @@ export function KnowledgeMemoryPage({
               <thead>
                 <tr>
                   <th>Mô tả hàng hóa</th>
-                  <th>Mã HS8</th>
+                  <th>Mã HS</th>
                   <th>Xuất xứ</th>
                   <th>Nguồn dữ liệu</th>
                   <th>Số tờ khai</th>
@@ -236,7 +265,7 @@ export function KnowledgeMemoryPage({
                 {memoryItems.length === 0 ? (
                   <tr>
                     <td colSpan={5} style={{ color: 'var(--ink-muted)' }}>
-                      Chưa có dữ liệu bộ nhớ. Nhập Excel QĐT ECUS hoặc phê duyệt lô hàng để tích lũy.
+                      Chưa có lịch sử phân loại nào. Tải file Excel tờ khai ECUS hoặc phê duyệt hồ sơ để hệ thống tự ghi nhớ.
                     </td>
                   </tr>
                 ) : (
@@ -247,8 +276,8 @@ export function KnowledgeMemoryPage({
                         <strong>{entry.hs8}</strong>
                       </td>
                       <td className="mono">{entry.originCountry ?? '—'}</td>
-                      <td className="mono" style={{ fontSize: 12 }}>
-                        {entry.sourceType}
+                      <td style={{ fontSize: 12.5 }}>
+                        {memorySourceLabel(entry.sourceType)}
                       </td>
                       <td className="mono">{entry.declarationNo ?? '—'}</td>
                     </tr>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PortklarApiClient, Shipment } from '../api/client';
+import { toFriendlyError } from '../utils/friendlyErrors';
 
 interface ShipmentsListPageProps {
   api: PortklarApiClient;
@@ -52,7 +53,9 @@ export function ShipmentsListPage({
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Không thể tải danh sách lô hàng.');
+          setError(
+            toFriendlyError(err, 'Không tải được danh sách lô hàng. Vui lòng thử lại sau.'),
+          );
         }
       })
       .finally(() => {
@@ -93,7 +96,7 @@ export function ShipmentsListPage({
         </div>
         <div className="topbar-actions">
           <button type="button" className="btn btn-primary" onClick={onGoToUpload}>
-            Tạo lô &amp; tải chứng từ
+            Tạo hồ sơ mới
           </button>
         </div>
       </header>
@@ -159,7 +162,7 @@ export function ShipmentsListPage({
                 <tr>
                   <th>Số tham chiếu</th>
                   <th>Chiều / Loại hình</th>
-                  <th>Điều kiện</th>
+                  <th>Giao hàng / Tiền tệ</th>
                   <th>Tiến độ</th>
                   <th>Trạng thái</th>
                   <th>Thao tác</th>

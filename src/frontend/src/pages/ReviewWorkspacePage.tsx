@@ -6,6 +6,30 @@ import {
   type ShipmentDetailResponse,
   type ShipmentLineItem,
 } from '../api/client';
+import { toFriendlyError } from '../utils/friendlyErrors';
+
+function allocationMethodLabel(method?: string): string {
+  switch ((method ?? 'VALUE').toUpperCase()) {
+    case 'VALUE':
+      return 'Theo trị giá';
+    case 'WEIGHT':
+      return 'Theo trọng lượng';
+    case 'QUANTITY':
+      return 'Theo số lượng';
+    case 'EQUAL':
+      return 'Chia đều';
+    default:
+      return method ?? 'Theo trị giá';
+  }
+}
+
+function chargeDisplayLabel(description?: string, chargeType?: string): string {
+  const raw = description ?? chargeType ?? '—';
+  if (raw.includes('1C26TYY')) {
+    return `${raw} (hóa đơn phí cước/local charge)`;
+  }
+  return raw;
+}
 
 interface ReviewWorkspacePageProps {
   api: PortklarApiClient;
@@ -90,7 +114,9 @@ export function ReviewWorkspacePage({
       })
       .catch((err) => {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : 'Không thể tải chi tiết lô hàng.');
+        setError(
+          toFriendlyError(err, 'Không tải được chi tiết lô hàng. Vui lòng thử lại sau.'),
+        );
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -140,7 +166,7 @@ export function ReviewWorkspacePage({
       );
       setNotice(`Đã cập nhật mã HS dòng #${line.lineNo} thành ${hs8}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể cập nhật mã HS.');
+      setError(toFriendlyError(err, 'Chưa cập nhật được mã HS. Vui lòng thử lại.'));
     } finally {
       setBusyAction(null);
     }
@@ -163,9 +189,9 @@ export function ReviewWorkspacePage({
             }
           : prev,
       );
-      setNotice(`Đã lưu mô tả chuẩn VNACCS cho dòng #${line.lineNo}.`);
+      setNotice(`Đã lưu mô tả hàng hóa cho dòng #${line.lineNo}.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể lưu mô tả hàng hóa.');
+      setError(toFriendlyError(err, 'Chưa lưu được mô tả hàng hóa. Vui lòng thử lại.'));
     } finally {
       setBusyAction(null);
     }
@@ -187,10 +213,10 @@ export function ReviewWorkspacePage({
           : prev,
       );
       setNotice(
-        `Đã phê duyệt lô hàng và ghi nhận ${res.learnedCount} dòng vào Bộ nhớ khách hàng.`,
+        `Đã phê duyệt lô hàng và lưu ${res.learnedCount} dòng vào lịch sử phân loại của khách hàng.`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Phê duyệt lô hàng thất bại.');
+      setError(toFriendlyError(err, 'Chưa phê duyệt được lô hàng. Vui lòng thử lại.'));
     } finally {
       setBusyAction(null);
     }
@@ -203,9 +229,9 @@ export function ReviewWorkspacePage({
     try {
       const file = await api.exportEcusExcel(detail.shipment.id);
       triggerBrowserDownload(file);
-      setNotice(`Đã xuất tệp Excel ECUS: ${file.fileName}`);
+      setNotice(`Đã xuất file Excel nạp ECUS: ${file.fileName} (bấm F6 trong ECUS để nhập danh sách hàng)`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xuất Excel ECUS thất bại.');
+      setError(toFriendlyError(err, 'Chưa xuất được file Excel ECUS. Vui lòng thử lại.'));
     } finally {
       setBusyAction(null);
     }
@@ -218,9 +244,9 @@ export function ReviewWorkspacePage({
     try {
       const file = await api.exportPortklarXml(detail.shipment.id);
       triggerBrowserDownload(file);
-      setNotice(`Đã xuất tệp XML Portklar: ${file.fileName}`);
+      setNotice(`Đã tải file Portklar (.xml): ${file.fileName}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xuất XML Portklar thất bại.');
+      setError(toFriendlyError(err, 'Chưa tải được file Portklar (.xml). Vui lòng thử lại.'));
     } finally {
       setBusyAction(null);
     }
@@ -343,6 +369,7 @@ export function ReviewWorkspacePage({
           <button
             type="button"
             className="btn btn-secondary"
+            title="Tải file Portklar (.xml) để lưu trữ hoặc tự điền ECUS"
             disabled={busyAction !== null}
             onClick={handleExportXml}
           >
@@ -351,6 +378,7 @@ export function ReviewWorkspacePage({
           <button
             type="button"
             className="btn btn-navy"
+            title="Xuất Excel nạp ECUS (bấm F6 trong ECUS để nhập danh sách hàng)"
             disabled={busyAction !== null}
             onClick={handleExportExcel}
           >
@@ -362,12 +390,22 @@ export function ReviewWorkspacePage({
             disabled={busyAction !== null || shipment.status === 'APPROVED'}
             onClick={handleApprove}
           >
-            {shipment.status === 'APPROVED' ? 'Đã phê duyệt' : 'Phê duyệt & học bộ nhớ'}
+            {shipment.status === 'APPROVED' ? 'Đã phê duyệt' : 'Phê duyệt & lưu lịch sử'}
           </button>
         </div>
       </header>
 
       <div className="content">
+        <div
+          style={{
+            fontSize: 12.5,
+            color: 'var(--ink-secondary)',
+            marginBottom: 12,
+          }}
+        >
+          Gợi ý xuất file: <strong>Xuất Excel ECUS</strong> (bấm <strong>F6</strong> trong ECUS để nhập danh sách hàng) ·{' '}
+          <strong>Xuất XML Portklar</strong> (tải file Portklar .xml để lưu trữ hoặc tự điền ECUS)
+        </div>
         {error && (
           <div className="banner banner-block" role="alert">
             <strong>Có lỗi xảy ra</strong>
@@ -428,7 +466,7 @@ export function ReviewWorkspacePage({
         {/* 1-Click Copy Header Card */}
         <div className="panel">
           <div className="panel-head">
-            <h2>Thông tin Header (sao chép 1 chạm vào ECUS)</h2>
+            <h2>Thông tin chung của lô hàng (bấm Sao chép để dán vào ECUS)</h2>
             <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
               Nhấn nút Sao chép ở từng trường
             </span>
@@ -458,23 +496,23 @@ export function ReviewWorkspacePage({
         {localCharges.length > 0 && (
           <div className="panel">
             <div className="panel-head">
-              <h2>Bảng phân bổ phí địa phương (Local Charges)</h2>
+              <h2>Bảng phân bổ phí cước / local charge</h2>
             </div>
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>Loại phí</th>
-                    <th>Phương thức phân bổ</th>
-                    <th>Cộng vào trị giá HQ</th>
+                    <th>Cách phân bổ</th>
+                    <th>Cộng vào trị giá hải quan</th>
                     <th className="num">Số tiền (VND)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {localCharges.map((ch, idx) => (
                     <tr key={`${ch.chargeType ?? ch.description ?? 'charge'}-${idx}`}>
-                      <td className="mono">{ch.description ?? ch.chargeType ?? '—'}</td>
-                      <td>{ch.allocationMethod ?? 'VALUE'}</td>
+                      <td>{chargeDisplayLabel(ch.description, ch.chargeType)}</td>
+                      <td>{allocationMethodLabel(ch.allocationMethod)}</td>
                       <td>{ch.includedInCustomsValue !== false ? 'Có' : 'Không'}</td>
                       <td className="num">{formatVnd(ch.amountVnd)}</td>
                     </tr>
@@ -491,7 +529,7 @@ export function ReviewWorkspacePage({
             <div className="panel-head">
               <h2>Danh sách dòng hàng ({lineItems.length})</h2>
               <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-                Chọn một dòng để sửa mô tả VNACCS và đổi mã HS Top-3
+                Chọn một dòng để sửa mô tả hàng hóa và chọn 1 trong 3 mã HS gợi ý
               </span>
             </div>
             <div className="table-wrap">
@@ -499,8 +537,8 @@ export function ReviewWorkspacePage({
                 <thead>
                   <tr>
                     <th>#</th>
-                    <th>Mô tả chuẩn VNACCS</th>
-                    <th>HS8 đang chọn</th>
+                    <th>Mô tả hàng hóa</th>
+                    <th>Mã HS</th>
                     <th>Xuất xứ</th>
                     <th className="num">SL</th>
                     <th className="num">Trị giá</th>
@@ -542,7 +580,7 @@ export function ReviewWorkspacePage({
                   {lineItems.length === 0 && (
                     <tr>
                       <td colSpan={7} style={{ color: 'var(--ink-muted)' }}>
-                        Chưa có dòng hàng nào. Hãy chạy phân tích AI hoặc nhập tệp XML Portklar.
+                        Chưa có dòng hàng nào. Hãy bấm Phân tích hoặc mở lại hồ sơ từ file Portklar (.xml).
                       </td>
                     </tr>
                   )}
@@ -559,7 +597,7 @@ export function ReviewWorkspacePage({
               {selectedLine ? (
                 <>
                   <div className="field-row" style={{ marginBottom: 14 }}>
-                    <label htmlFor="vnaccs-desc-input">Mô tả chuẩn VNACCS</label>
+                    <label htmlFor="vnaccs-desc-input">Mô tả hàng hóa trên tờ khai</label>
                     <textarea
                       id="vnaccs-desc-input"
                       className="textarea"
@@ -573,7 +611,7 @@ export function ReviewWorkspacePage({
                       onClick={() => handleSaveDescription(selectedLine)}
                       style={{ alignSelf: 'flex-start', marginTop: 4 }}
                     >
-                      Lưu mô tả VNACCS
+                      Lưu mô tả hàng hóa
                     </button>
                   </div>
 
@@ -586,7 +624,7 @@ export function ReviewWorkspacePage({
                         marginBottom: 8,
                       }}
                     >
-                      Ứng viên mã HS Top-3 (nhấn để chọn)
+                      3 mã HS gợi ý (bấm để chọn)
                     </div>
                     <div className="candidate-list">
                       {getLineCandidates(selectedLine).map((cand) => {

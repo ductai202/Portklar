@@ -416,7 +416,7 @@ export class PortklarApiClient {
       { headers: this.buildHeaders() },
     );
     if (!res.ok) {
-      throw new ApiError(res.status, `Xuất Excel ECUS thất bại (HTTP ${res.status})`);
+      throw new ApiError(res.status, 'Chưa thể xuất file Excel ECUS. Vui lòng thử lại sau.');
     }
     const blob = await res.blob();
     const fileName = parseFileNameFromDisposition(
@@ -432,7 +432,7 @@ export class PortklarApiClient {
       { headers: this.buildHeaders() },
     );
     if (!res.ok) {
-      throw new ApiError(res.status, `Xuất XML Portklar thất bại (HTTP ${res.status})`);
+      throw new ApiError(res.status, 'Chưa thể tải file Portklar (.xml). Vui lòng thử lại sau.');
     }
     const blob = await res.blob();
     const fileName = parseFileNameFromDisposition(
