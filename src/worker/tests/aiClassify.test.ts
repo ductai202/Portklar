@@ -429,4 +429,68 @@ describe('Task 7: Hybrid retriever, 2-tier classifier & analyze orchestrator', (
     });
     expect(res.status).toBe(404);
   });
+
+  it('does not build hs8 LIKE 24% prefix for "Solenoid valve 24V" and uses FTS ts_rank for shared.tariff_items', async () => {
+    const tariffCalls: Array<{ sql: string; params: unknown[] }> = [];
+    const mockDb: QueryExecutor = {
+      async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+        if (sql.toLowerCase().includes('shared.tariff_items')) {
+          tariffCalls.push({ sql, params });
+        }
+        return [] as T[];
+      },
+    };
+
+    await hybridRetrieve(mockDb, TENANT_A, 'Solenoid valve 24V', null, 5);
+    expect(tariffCalls).toHaveLength(1);
+    expect(tariffCalls[0].sql.toLowerCase()).toContain('plainto_tsquery');
+    expect(tariffCalls[0].sql.toLowerCase()).toContain('ts_rank');
+    expect(tariffCalls[0].sql.toLowerCase()).not.toContain('hs8 like');
+    expect(tariffCalls[0].params).not.toContain('24%');
+
+    // Standalone 4-8 digit HS prefix IS allowed
+    await hybridRetrieve(mockDb, TENANT_A, '8481 valve', null, 5);
+    expect(tariffCalls).toHaveLength(2);
+    expect(tariffCalls[1].sql.toLowerCase()).toContain('hs8 like');
+    expect(tariffCalls[1].params).toContain('8481%');
+  });
+
+  it('coerces numeric selectedHs8/top3Hs and single-string llmComplianceNotes without throwing', async () => {
+    const llm: LLMProvider = {
+      async generateJson<T>(): Promise<T> {
+        return {
+          standardDescriptionVi: 'Van điện từ 24V',
+          selectedHs8: 84818099,
+          top3Hs: [{ hs8: 84818099, confidence: 0.92, reason: 'Numeric HS8 from LLM' }],
+          regimeCode: 'A11',
+          confidenceScore: 0.92,
+          evidenceSource: 'shared_tariff',
+          llmComplianceNotes: 'Kiểm tra nhãn gốc theo Nghị định 43/2017',
+        } as T;
+      },
+      async embed() {
+        return [];
+      },
+    };
+
+    const result = await classifyLineItem(
+      {
+        lineNo: 1,
+        rawDescription: 'Solenoid valve 24V',
+        quantity: 2,
+        unit: 'PCE',
+        unitPrice: 30,
+        invoiceValue: 60,
+      },
+      'IMPORT',
+      { memoryMatches: [], tariffCandidates: [] },
+      llm,
+    );
+
+    expect(result.selectedHs8).toBe('84818099');
+    expect(result.top3Hs[0].hs8).toBe('84818099');
+    expect(result.llmComplianceNotes).toEqual([
+      'Kiểm tra nhãn gốc theo Nghị định 43/2017 — Cần kiểm tra Thông tư/Nghị định',
+    ]);
+  });
 });

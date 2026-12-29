@@ -44,9 +44,15 @@ function normalizeRegimeCode(
   return upper === 'A12' ? 'A12' : 'A11';
 }
 
-function ensureComplianceNoteTag(notes?: string[]): string[] {
-  if (!notes || notes.length === 0) return [];
-  return notes
+function coerceHs8(val: unknown): string {
+  return String(val ?? '').replace(/\D/g, '').slice(0, 8);
+}
+
+function ensureComplianceNoteTag(notes: unknown): string[] {
+  if (!notes) return [];
+  const rawItems = Array.isArray(notes) ? notes : [notes];
+  return rawItems
+    .filter((item): item is string => typeof item === 'string')
     .map((n) => n.trim())
     .filter(Boolean)
     .map((note) =>
@@ -86,12 +92,12 @@ function buildAdvisory(
   tierUsed: ClassificationTier,
   fallbackEvidence: 'tenant_memory' | 'shared_tariff' | 'deep_search',
 ): LineAdvisory {
-  const selectedHs8 = (raw.selectedHs8 ?? '').replace(/\D/g, '').slice(0, 8);
+  const selectedHs8 = coerceHs8(raw.selectedHs8);
   const top3Hs = Array.isArray(raw.top3Hs)
     ? raw.top3Hs.slice(0, 3).map((c) => ({
-        hs8: (c.hs8 ?? '').replace(/\D/g, '').slice(0, 8),
-        confidence: clampConfidence(c.confidence),
-        ...(c.reason ? { reason: c.reason } : {}),
+        hs8: coerceHs8(c?.hs8),
+        confidence: clampConfidence(c?.confidence),
+        ...(c?.reason ? { reason: String(c.reason) } : {}),
       }))
     : selectedHs8
       ? [{ hs8: selectedHs8, confidence: clampConfidence(raw.confidenceScore) }]

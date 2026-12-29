@@ -111,6 +111,19 @@ function mapMemoryBase(row: RawMemoryRow): Omit<MemoryMatch, 'rrfScore' | 'vecto
   };
 }
 
+function extractHsPrefix(queryText: string): string | null {
+  const tokens = queryText
+    .replace(/[.,;:/()\[\]{}]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  for (const token of tokens) {
+    if (/^\d{4,8}$/.test(token)) {
+      return token;
+    }
+  }
+  return null;
+}
+
 /**
  * Performs tenant-scoped hybrid retrieval over `tenant_memory.entries` using
  * pgvector cosine distance (when queryVec is available) + PostgreSQL FTS/ILIKE
@@ -130,10 +143,11 @@ export async function hybridRetrieve(
   const candidateLimit = Math.max(limit * 2, 10);
   const trimmedQuery = queryText.trim();
   const ilikePattern = `%${trimmedQuery}%`;
+  const hsPrefix = extractHsPrefix(trimmedQuery);
 
-  const vectorRows: RawMemoryRow[] =
+  const vectorQueryPromise: Promise<RawMemoryRow[]> =
     queryVec && queryVec.length > 0
-      ? await db.query<RawMemoryRow>(
+      ? db.query<RawMemoryRow>(
           `SELECT id, tenant_id, client_id, source_type, declaration_no, direction, regime_code,
                   product_description, hs8, origin_country, unit, unit_price, currency, metadata,
                   1 - (embedding <=> $2::vector) AS score
@@ -144,10 +158,10 @@ export async function hybridRetrieve(
            LIMIT $3`,
           [tenantId, formatVectorLiteral(queryVec), candidateLimit],
         )
-      : [];
+      : Promise.resolve([]);
 
-  const ftsRows: RawMemoryRow[] = trimmedQuery
-    ? await db.query<RawMemoryRow>(
+  const ftsQueryPromise: Promise<RawMemoryRow[]> = trimmedQuery
+    ? db.query<RawMemoryRow>(
         `SELECT id, tenant_id, client_id, source_type, declaration_no, direction, regime_code,
                 product_description, hs8, origin_country, unit, unit_price, currency, metadata,
                 ts_rank(
@@ -166,7 +180,48 @@ export async function hybridRetrieve(
          LIMIT $4`,
         [tenantId, trimmedQuery, ilikePattern, candidateLimit],
       )
-    : [];
+    : Promise.resolve([]);
+
+  const tariffQueryPromise: Promise<RawTariffRow[]> = trimmedQuery
+    ? hsPrefix
+      ? db.query<RawTariffRow>(
+          `SELECT hs8, description_vi, description_en, unit, mfn_rate, vat_rate, fta_rates, version_year,
+                  ts_rank(
+                    to_tsvector('simple', coalesce(description_vi, '') || ' ' || coalesce(description_en, '')),
+                    plainto_tsquery('simple', $1)
+                  ) AS score
+           FROM shared.tariff_items
+           WHERE to_tsvector('simple', coalesce(description_vi, '') || ' ' || coalesce(description_en, ''))
+                 @@ plainto_tsquery('simple', $1)
+              OR description_vi ILIKE $2
+              OR coalesce(description_en, '') ILIKE $2
+              OR hs8 LIKE $3
+           ORDER BY score DESC
+           LIMIT $4`,
+          [trimmedQuery, ilikePattern, `${hsPrefix}%`, limit],
+        )
+      : db.query<RawTariffRow>(
+          `SELECT hs8, description_vi, description_en, unit, mfn_rate, vat_rate, fta_rates, version_year,
+                  ts_rank(
+                    to_tsvector('simple', coalesce(description_vi, '') || ' ' || coalesce(description_en, '')),
+                    plainto_tsquery('simple', $1)
+                  ) AS score
+           FROM shared.tariff_items
+           WHERE to_tsvector('simple', coalesce(description_vi, '') || ' ' || coalesce(description_en, ''))
+                 @@ plainto_tsquery('simple', $1)
+              OR description_vi ILIKE $2
+              OR coalesce(description_en, '') ILIKE $2
+           ORDER BY score DESC
+           LIMIT $3`,
+          [trimmedQuery, ilikePattern, limit],
+        )
+    : Promise.resolve([]);
+
+  const [vectorRows, ftsRows, tariffRows] = await Promise.all([
+    vectorQueryPromise,
+    ftsQueryPromise,
+    tariffQueryPromise,
+  ]);
 
   const fused = new Map<string, MemoryMatch>();
 
@@ -205,18 +260,6 @@ export async function hybridRetrieve(
   const memoryMatches = Array.from(fused.values())
     .sort((a, b) => b.rrfScore - a.rrfScore)
     .slice(0, limit);
-
-  const tariffRows: RawTariffRow[] = trimmedQuery
-    ? await db.query<RawTariffRow>(
-        `SELECT hs8, description_vi, description_en, unit, mfn_rate, vat_rate, fta_rates, version_year
-         FROM shared.tariff_items
-         WHERE description_vi ILIKE $1
-            OR coalesce(description_en, '') ILIKE $1
-            OR hs8 LIKE $2
-         LIMIT $3`,
-        [ilikePattern, `${trimmedQuery.replace(/\D/g, '').slice(0, 8) || trimmedQuery}%`, limit],
-      )
-    : [];
 
   const tariffCandidates: TariffCandidate[] = tariffRows.map((row) => ({
     hs8: row.hs8,
