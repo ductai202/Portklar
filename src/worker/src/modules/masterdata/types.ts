@@ -54,6 +54,13 @@ export interface TenantMemoryEntry {
   createdAt?: string;
 }
 
+export class WorkbookImportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkbookImportError';
+  }
+}
+
 export interface TariffImportResult {
   imported: number;
   skipped: number;

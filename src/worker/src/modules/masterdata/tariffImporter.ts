@@ -1,6 +1,8 @@
 import ExcelJS from 'exceljs';
 import type { QueryExecutor } from '../../db/client';
-import type { TariffImportResult } from './types';
+import { WorkbookImportError, type TariffImportResult } from './types';
+
+const BATCH_SIZE = 250;
 
 const FTA_COLUMNS = [
   'ACFTA',
@@ -170,6 +172,16 @@ function detectTariffColumns(worksheet: ExcelJS.Worksheet): TariffColumnMap | nu
   return null;
 }
 
+interface ParsedTariffRow {
+  hs8: string;
+  descriptionVi: string;
+  descriptionEn: string | null;
+  unit: string | null;
+  mfnRate: number | null;
+  vatRate: number | null;
+  ftaRatesJson: string;
+}
+
 /**
  * Imports AHTN tariff items from an Excel ArrayBuffer into shared.tariff_items.
  */
@@ -179,19 +191,23 @@ export async function importTariffExcel(
   versionYear: number,
 ): Promise<TariffImportResult> {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  try {
+    await workbook.xlsx.load(buffer);
+  } catch {
+    throw new WorkbookImportError('Invalid or corrupted Excel tariff workbook');
+  }
 
   const worksheet = workbook.worksheets[0];
   if (!worksheet) {
-    throw new Error('Tariff workbook contains no worksheets');
+    throw new WorkbookImportError('Tariff workbook contains no worksheets');
   }
 
   const cols = detectTariffColumns(worksheet);
   if (!cols) {
-    throw new Error('Tariff worksheet missing required HS and description columns');
+    throw new WorkbookImportError('Tariff worksheet missing required HS and description columns');
   }
 
-  let imported = 0;
+  const parsedRows: ParsedTariffRow[] = [];
   let skipped = 0;
 
   for (let rowIdx = cols.headerRowNumber + 1; rowIdx <= worksheet.rowCount; rowIdx++) {
@@ -225,10 +241,51 @@ export async function importTariffExcel(
       }
     }
 
+    parsedRows.push({
+      hs8,
+      descriptionVi,
+      descriptionEn,
+      unit,
+      mfnRate,
+      vatRate,
+      ftaRatesJson: JSON.stringify(ftaRates),
+    });
+  }
+
+  // Deduplicate by hs8 (last row wins) so ON CONFLICT (hs8) DO UPDATE never affects a row twice in one batch
+  const deduped = new Map<string, ParsedTariffRow>();
+  for (const row of parsedRows) {
+    deduped.set(row.hs8, row);
+  }
+  const uniqueRows = Array.from(deduped.values());
+
+  for (let offset = 0; offset < uniqueRows.length; offset += BATCH_SIZE) {
+    const chunk = uniqueRows.slice(offset, offset + BATCH_SIZE);
+    const params: unknown[] = [];
+    const valueTuples: string[] = [];
+
+    for (let i = 0; i < chunk.length; i++) {
+      const item = chunk[i];
+      const base = i * 8;
+      valueTuples.push(
+        `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}::jsonb, $${base + 8}, NOW())`,
+      );
+      params.push(
+        item.hs8,
+        item.descriptionVi,
+        item.descriptionEn,
+        item.unit,
+        item.mfnRate,
+        item.vatRate,
+        item.ftaRatesJson,
+        versionYear,
+      );
+    }
+
     await db.query(
       `INSERT INTO shared.tariff_items (
          hs8, description_vi, description_en, unit, mfn_rate, vat_rate, fta_rates, version_year, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, NOW())
+       ) VALUES ${valueTuples.join(', ')}
        ON CONFLICT (hs8) DO UPDATE SET
          description_vi = EXCLUDED.description_vi,
          description_en = EXCLUDED.description_en,
@@ -238,19 +295,9 @@ export async function importTariffExcel(
          fta_rates = EXCLUDED.fta_rates,
          version_year = EXCLUDED.version_year,
          updated_at = NOW()`,
-      [
-        hs8,
-        descriptionVi,
-        descriptionEn,
-        unit,
-        mfnRate,
-        vatRate,
-        JSON.stringify(ftaRates),
-        versionYear,
-      ],
+      params,
     );
-    imported++;
   }
 
-  return { imported, skipped };
+  return { imported: uniqueRows.length, skipped };
 }

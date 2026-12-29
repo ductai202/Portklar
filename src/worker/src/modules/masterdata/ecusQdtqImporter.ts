@@ -1,7 +1,32 @@
 import ExcelJS from 'exceljs';
 import type { QueryExecutor } from '../../db/client';
 import { cellToNumber, cellToString, normalizeHeader, normalizeHs8 } from './tariffImporter';
-import type { Direction, EcusImportResult } from './types';
+import { WorkbookImportError, type Direction, type EcusImportResult } from './types';
+
+const BATCH_SIZE = 250;
+
+const KNOWN_HEADER_LABELS = new Set([
+  'so to khai',
+  'sotk',
+  'so tk',
+  'declaration no',
+  'ma loai hinh',
+  'ma lh',
+  'malh',
+  'regime code',
+  'ngay dang ky',
+  'ngay dk',
+  'ma hai quan',
+  'ma don vi',
+  'ten don vi',
+  'nguoi xuat khau',
+  'nguoi nhap khau',
+]);
+
+function isKnownHeaderLabel(text: string): boolean {
+  const normalized = normalizeHeader(text);
+  return normalized.length > 0 && KNOWN_HEADER_LABELS.has(normalized);
+}
 
 function normalizeForSearch(text: string): string {
   return text
@@ -40,18 +65,26 @@ function extractHeaderMetadata(sheet: ExcelJS.Worksheet): {
         !declarationNo &&
         (label === 'so to khai' || label === 'sotk' || label === 'so tk' || label === 'declaration no')
       ) {
-        const belowVal = cellToString(sheet.getRow(rowIdx + 1).getCell(colNumber).value);
         const rightVal = cellToString(row.getCell(colNumber + 1).value);
-        declarationNo = belowVal || rightVal;
+        const belowVal = cellToString(sheet.getRow(rowIdx + 1).getCell(colNumber).value);
+        if (rightVal && !isKnownHeaderLabel(rightVal)) {
+          declarationNo = rightVal;
+        } else if (belowVal && !isKnownHeaderLabel(belowVal)) {
+          declarationNo = belowVal;
+        }
       }
 
       if (
         !regimeCode &&
         (label === 'ma loai hinh' || label === 'ma lh' || label === 'malh' || label === 'regime code')
       ) {
-        const belowVal = cellToString(sheet.getRow(rowIdx + 1).getCell(colNumber).value);
         const rightVal = cellToString(row.getCell(colNumber + 1).value);
-        regimeCode = (belowVal || rightVal) || null;
+        const belowVal = cellToString(sheet.getRow(rowIdx + 1).getCell(colNumber).value);
+        if (rightVal && !isKnownHeaderLabel(rightVal)) {
+          regimeCode = rightVal;
+        } else if (belowVal && !isKnownHeaderLabel(belowVal)) {
+          regimeCode = belowVal;
+        }
       }
     });
   }
@@ -143,6 +176,20 @@ function detectHangColumns(sheet: ExcelJS.Worksheet): HangColumnMap | null {
   return null;
 }
 
+interface ParsedMemoryRow {
+  id: string;
+  declarationNo: string;
+  regimeCode: string;
+  description: string;
+  normalizedText: string;
+  hs8: string;
+  originCountry: string | null;
+  unit: string | null;
+  unitPrice: number | null;
+  currency: string | null;
+  metadataJson: string;
+}
+
 /**
  * Parses ECUS QDTQ cleared declarations (TKN+HANG for IMPORT or TKX+HANG for EXPORT)
  * and inserts rows into tenant_memory.entries strictly scoped to tenantId.
@@ -154,17 +201,21 @@ export async function importEcusQdtqExcel(
   clientId?: string,
 ): Promise<EcusImportResult> {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buffer);
+  try {
+    await workbook.xlsx.load(buffer);
+  } catch {
+    throw new WorkbookImportError('Invalid or corrupted Excel ECUS workbook');
+  }
 
   const tknSheet = findWorksheetIgnoreCase(workbook, 'TKN');
   const tkxSheet = findWorksheetIgnoreCase(workbook, 'TKX');
   const hangSheet = findWorksheetIgnoreCase(workbook, 'HANG');
 
   if (!tknSheet && !tkxSheet) {
-    throw new Error('Invalid ECUS QDTQ workbook: missing TKN or TKX sheet');
+    throw new WorkbookImportError('Invalid ECUS QDTQ workbook: missing TKN or TKX sheet');
   }
   if (!hangSheet) {
-    throw new Error('Invalid ECUS QDTQ workbook: missing HANG sheet');
+    throw new WorkbookImportError('Invalid ECUS QDTQ workbook: missing HANG sheet');
   }
 
   const direction: Direction = tknSheet ? 'IMPORT' : 'EXPORT';
@@ -174,10 +225,12 @@ export async function importEcusQdtqExcel(
 
   const cols = detectHangColumns(hangSheet);
   if (!cols) {
-    throw new Error('Invalid ECUS HANG sheet: missing HS and product description columns');
+    throw new WorkbookImportError(
+      'Invalid ECUS HANG sheet: missing HS and product description columns',
+    );
   }
 
-  let imported = 0;
+  const parsedRows: ParsedMemoryRow[] = [];
 
   for (let rowIdx = cols.headerRowNumber + 1; rowIdx <= hangSheet.rowCount; rowIdx++) {
     const row = hangSheet.getRow(rowIdx);
@@ -208,36 +261,61 @@ export async function importEcusQdtqExcel(
       ? cellToString(row.getCell(cols.regimeCode).value)
       : '';
 
-    const declarationNo = rowDeclNo || headerMeta.declarationNo;
-    const regimeCode = rowRegime || headerMeta.regimeCode || defaultRegime;
+    parsedRows.push({
+      id: crypto.randomUUID(),
+      declarationNo: rowDeclNo || headerMeta.declarationNo,
+      regimeCode: rowRegime || headerMeta.regimeCode || defaultRegime,
+      description,
+      normalizedText: normalizeForSearch(description),
+      hs8,
+      originCountry,
+      unit,
+      unitPrice,
+      currency,
+      metadataJson: JSON.stringify({ sourceSheet: headerSheet.name }),
+    });
+  }
+
+  for (let offset = 0; offset < parsedRows.length; offset += BATCH_SIZE) {
+    const chunk = parsedRows.slice(offset, offset + BATCH_SIZE);
+    const params: unknown[] = [];
+    const valueTuples: string[] = [];
+
+    for (let i = 0; i < chunk.length; i++) {
+      const item = chunk[i];
+      const base = i * 14;
+      valueTuples.push(
+        `($${base + 1}, $${base + 2}, $${base + 3}, 'ECUS_QDTQ', $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}::jsonb)`,
+      );
+      params.push(
+        item.id,
+        tenantId,
+        clientId ?? null,
+        item.declarationNo,
+        direction,
+        item.regimeCode,
+        item.description,
+        item.normalizedText,
+        item.hs8,
+        item.originCountry,
+        item.unit,
+        item.unitPrice,
+        item.currency,
+        item.metadataJson,
+      );
+    }
 
     await db.query(
       `INSERT INTO tenant_memory.entries (
          id, tenant_id, client_id, source_type, declaration_no, direction, regime_code,
          product_description, normalized_text, hs8, origin_country, unit, unit_price, currency, metadata
-       ) VALUES ($1, $2, $3, 'ECUS_QDTQ', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb)`,
-      [
-        crypto.randomUUID(),
-        tenantId,
-        clientId ?? null,
-        declarationNo,
-        direction,
-        regimeCode,
-        description,
-        normalizeForSearch(description),
-        hs8,
-        originCountry,
-        unit,
-        unitPrice,
-        currency,
-        JSON.stringify({ sourceSheet: headerSheet.name }),
-      ],
+       ) VALUES ${valueTuples.join(', ')}`,
+      params,
     );
-    imported++;
   }
 
   return {
-    imported,
+    imported: parsedRows.length,
     direction,
     declarationNo: headerMeta.declarationNo,
   };

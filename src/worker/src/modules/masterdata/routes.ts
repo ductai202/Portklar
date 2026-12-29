@@ -5,7 +5,12 @@ import { authMiddleware } from '../identity/middleware';
 import { importEcusQdtqExcel } from './ecusQdtqImporter';
 import { findMatchingComplianceRules } from './seedPolicies';
 import { importTariffExcel, normalizeHs8 } from './tariffImporter';
-import type { ComplianceRule, MemorySourceType, Direction } from './types';
+import {
+  WorkbookImportError,
+  type ComplianceRule,
+  type Direction,
+  type MemorySourceType,
+} from './types';
 
 interface TariffRow {
   hs8: string;
@@ -117,6 +122,11 @@ export function createMasterdataRoutes(deps: MasterdataRoutesDeps) {
   app.use('*', authMiddleware(deps.jwtSecret));
 
   app.post('/tariff/import', async (c) => {
+    const tenant = c.get('tenant');
+    if (tenant.role !== 'Admin') {
+      return c.json({ error: 'Forbidden: Admin role required' }, 403);
+    }
+
     const uploaded = await extractUploadedExcel(c);
     if (!uploaded) {
       return c.json({ error: 'Missing Excel file in request body or multipart form field "file"' }, 400);
@@ -132,8 +142,10 @@ export function createMasterdataRoutes(deps: MasterdataRoutesDeps) {
       const result = await importTariffExcel(deps.db, uploaded.buffer, versionYear);
       return c.json({ ...result, versionYear });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to import tariff workbook';
-      return c.json({ error: message }, 400);
+      if (err instanceof WorkbookImportError) {
+        return c.json({ error: err.message }, 400);
+      }
+      return c.json({ error: 'Internal server error' }, 500);
     }
   });
 
@@ -190,12 +202,24 @@ export function createMasterdataRoutes(deps: MasterdataRoutesDeps) {
     const queryClientId = c.req.query('clientId')?.trim() || undefined;
     const clientId = uploaded.clientId ?? queryClientId;
 
+    if (clientId) {
+      const owned = await deps.db.query<{ id: string }>(
+        'SELECT id FROM identity.clients WHERE id = $1 AND tenant_id = $2 LIMIT 1',
+        [clientId, tenant.tenantId],
+      );
+      if (owned.length === 0) {
+        return c.json({ error: 'Client not found for this tenant' }, 404);
+      }
+    }
+
     try {
       const result = await importEcusQdtqExcel(deps.db, uploaded.buffer, tenant.tenantId, clientId);
       return c.json(result);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to import ECUS QDTQ workbook';
-      return c.json({ error: message }, 400);
+      if (err instanceof WorkbookImportError) {
+        return c.json({ error: err.message }, 400);
+      }
+      return c.json({ error: 'Internal server error' }, 500);
     }
   });
 
