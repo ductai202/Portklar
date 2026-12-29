@@ -2,6 +2,10 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { QueryExecutor } from '../../db/client';
 import type { AppVariables, Env } from '../../env';
+import { analyzeShipment } from '../ai/orchestrator';
+import { createLLMProvider } from '../ai/providers/factory';
+import { ProviderConfigError, type LLMProvider } from '../ai/providers/types';
+import { ShipmentNotFoundError } from '../export/approvalService';
 import { authMiddleware } from '../identity/middleware';
 import { classifyDocument } from './docClassifier';
 import { R2ObjectStorage, type ObjectStorage } from './storage';
@@ -266,6 +270,7 @@ function isFileLike(entry: unknown): entry is UploadedFile {
 export interface ShipmentRoutesDeps {
   db: QueryExecutor;
   storage?: ObjectStorage;
+  llm?: LLMProvider;
   jwtSecret?: string;
 }
 
@@ -423,6 +428,43 @@ export function createShipmentRoutes(deps: ShipmentRoutesDeps) {
 
       return c.json({ items: rows.map(mapShipment) });
     } catch {
+      return c.json({ error: 'Internal server error' }, 500);
+    }
+  });
+
+  app.post('/:id/analyze', async (c) => {
+    const tenant = c.get('tenant');
+    const shipmentId = c.req.param('id');
+
+    const storage =
+      deps.storage ?? (c.env?.R2_BUCKET ? new R2ObjectStorage(c.env.R2_BUCKET) : undefined);
+    if (!storage) {
+      return c.json({ error: 'Object storage is not configured' }, 500);
+    }
+
+    try {
+      const owned = await deps.db.query<{ id: string }>(
+        'SELECT id FROM shipments.shipments WHERE id = $1 AND tenant_id = $2 LIMIT 1',
+        [shipmentId, tenant.tenantId],
+      );
+      if (owned.length === 0) {
+        return c.json({ error: 'Shipment not found' }, 404);
+      }
+
+      const llm = deps.llm ?? createLLMProvider(c.env);
+      const summary = await analyzeShipment(
+        { db: deps.db, storage, llm },
+        tenant.tenantId,
+        shipmentId,
+      );
+      return c.json(summary, 200);
+    } catch (err) {
+      if (err instanceof ShipmentNotFoundError) {
+        return c.json({ error: 'Shipment not found' }, 404);
+      }
+      if (err instanceof ProviderConfigError) {
+        return c.json({ error: err.message }, 500);
+      }
       return c.json({ error: 'Internal server error' }, 500);
     }
   });

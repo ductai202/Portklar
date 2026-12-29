@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { NeonQueryExecutor, type QueryExecutor } from './db/client';
 import type { AppVariables, Env } from './env';
+import type { LLMProvider } from './modules/ai/providers/types';
 import { createExportRoutes } from './modules/export/routes';
 import { createAuthRoutes, createClientRoutes } from './modules/identity/routes';
 import { createMasterdataRoutes } from './modules/masterdata/routes';
@@ -10,6 +11,7 @@ import { R2ObjectStorage, type ObjectStorage } from './modules/shipments/storage
 export interface AppDeps {
   db: QueryExecutor;
   storage?: ObjectStorage;
+  llm?: LLMProvider;
   jwtSecret?: string;
 }
 
@@ -33,7 +35,12 @@ export function createApp(deps: AppDeps) {
   );
   app.route(
     '/api/shipments',
-    createShipmentRoutes({ db: deps.db, storage: deps.storage, jwtSecret: deps.jwtSecret }),
+    createShipmentRoutes({
+      db: deps.db,
+      storage: deps.storage,
+      llm: deps.llm,
+      jwtSecret: deps.jwtSecret,
+    }),
   );
 
   return app;
