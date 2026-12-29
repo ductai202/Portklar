@@ -5,10 +5,10 @@ from __future__ import annotations
 import re
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-_MST_RE = re.compile(r"\b\d{10}(?:-\d{3}|\d{0,3})\b")
 _PHONE_RE = re.compile(
-    r"(?:\+84[\s.-]?(?:\d[\s.-]?){8,10}\d|\b0\d{2,3}[\s.-]\d{3}[\s.-]\d{3,4}\b)"
+    r"(?:\+84[\s.-]?(?:\d[\s.-]?){7,9}\d\b|\b0[35789]\d{8}\b|\b0\d{2,3}[\s.-]\d{3}[\s.-]\d{3,4}\b)"
 )
+_MST_RE = re.compile(r"(?<!\+)\b\d{10}(?:-\d{3}|\d{0,3})\b")
 
 
 def _next_placeholder(prefix: str, used_values: set[str]) -> str:
@@ -52,16 +52,23 @@ def anonymize_text(
     used_values: set[str] = set(updated.values())
     result = text
 
-    # Replace explicit entity/company names longest-first to avoid partial collisions.
+    # Replace explicit entity/company names longest-first, skipping regex-managed tokens
+    # so boundary-aware regex passes handle base vs branch MSTs, phones, and emails cleanly.
     for original in sorted(updated.keys(), key=len, reverse=True):
         if not original:
+            continue
+        if (
+            _EMAIL_RE.fullmatch(original)
+            or _PHONE_RE.fullmatch(original)
+            or _MST_RE.fullmatch(original)
+        ):
             continue
         placeholder = updated[original]
         if original in result:
             result = result.replace(original, placeholder)
 
     result = _replace_pattern(result, _EMAIL_RE, "EMAIL", updated, used_values)
-    result = _replace_pattern(result, _MST_RE, "MST", updated, used_values)
     result = _replace_pattern(result, _PHONE_RE, "PHONE", updated, used_values)
+    result = _replace_pattern(result, _MST_RE, "MST", updated, used_values)
 
     return result, updated

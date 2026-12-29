@@ -12,11 +12,16 @@ _FN_PENALTY_WEIGHT = 5.0
 _FP_PENALTY_WEIGHT = 1.0
 
 _SPEC_UNIT_RE = re.compile(
-    r"\b\d+(?:[.,]\d+)?\s*(?:w|kw|v|kv|a|ma|hz|mhz|mm|cm|m|nm|kg|g|l|ml|bar|psi|%)\b",
+    r"\b\d+(?:[.,]\d+)?\s*(?:(?:w|kw|v|kv|a|ma|hz|mhz|mm|cm|m|nm|kg|g|l|ml|bar|psi)\b|%(?!\w))",
     re.IGNORECASE,
 )
-_MODEL_PN_RE = re.compile(r"\b(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b")
-_CONDITION_NEW_RE = re.compile(r"\b(?:mới\s*100%|hàng\s*mới|new\s*100%|brand\s*new)\b", re.IGNORECASE)
+_MODEL_PN_RE = re.compile(
+    r"\b(?=[A-Za-z0-9-]*[A-Za-z])(?=[A-Za-z0-9-]*\d)[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b"
+)
+_CONDITION_NEW_RE = re.compile(
+    r"\b(?:mới\s*100%(?!\w)|hàng\s*mới\b|new\s*100%(?!\w)|brand\s*new\b)",
+    re.IGNORECASE,
+)
 _CONDITION_USED_RE = re.compile(r"\b(?:đã\s*qua\s*sử\s*dụng|used|second[\s-]?hand)\b", re.IGNORECASE)
 
 
@@ -206,9 +211,17 @@ def score_tier4_description(
     if gold_words and (len(gold_words & pred_words) / len(gold_words)) >= 0.4:
         score += 1.0
 
-    # 2. Model / P/N overlap
-    gold_models = {m.lower() for m in _MODEL_PN_RE.findall(gold_desc_vi)}
-    pred_models = {m.lower() for m in _MODEL_PN_RE.findall(pred_desc_vi)}
+    # 2. Model / P/N overlap (exclude spec/unit tokens like 24W, 220V)
+    gold_models = {
+        m.lower()
+        for m in _MODEL_PN_RE.findall(gold_desc_vi)
+        if not _SPEC_UNIT_RE.fullmatch(m)
+    }
+    pred_models = {
+        m.lower()
+        for m in _MODEL_PN_RE.findall(pred_desc_vi)
+        if not _SPEC_UNIT_RE.fullmatch(m)
+    }
     if (not gold_models and not pred_models) or (gold_models & pred_models):
         score += 1.0
 

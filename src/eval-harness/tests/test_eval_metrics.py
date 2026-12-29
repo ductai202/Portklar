@@ -76,6 +76,28 @@ def test_anonymize_redacts_tax_codes_and_company_names():
     assert redacted_from_raw_again == redacted
 
 
+def test_anonymize_redacts_phones_before_mst_and_preserves_branch_msts():
+    doc1 = "MST: 0101234567, Tel: +84912345678, Mobile: 0912345678"
+    redacted1, mapping = anonymize_text(doc1)
+    assert "+MST" not in redacted1
+    assert "0101234567" not in redacted1
+    assert "+84912345678" not in redacted1
+    assert "0912345678" not in redacted1
+    assert "MST_01" in redacted1
+    assert "PHONE_01" in redacted1
+    assert "PHONE_02" in redacted1
+
+    # Cross-document: branch MST must not be corrupted into MST_01-001
+    doc2 = "Branch MST: 0101234567-001, HQ MST: 0101234567"
+    redacted2, mapping2 = anonymize_text(doc2, mapping=mapping)
+    assert "MST_01-001" not in redacted2
+    assert "0101234567-001" not in redacted2
+    assert "MST_02" in redacted2
+    assert "MST_01" in redacted2
+    assert mapping2["0101234567"] == "MST_01"
+    assert mapping2["0101234567-001"] == "MST_02"
+
+
 def test_tier1_extraction_numeric_tolerance_and_discrepancies():
     gold = {
         "fields": {
@@ -106,14 +128,24 @@ def test_tier1_extraction_numeric_tolerance_and_discrepancies():
 
 def test_tier4_description_deterministic_and_judge_fn():
     gold_desc = "Đèn LED chiếu sáng panel âm trần, Model: PK-LED24W, công suất 24W, điện áp 220V, mới 100%"
-    pred_desc = "Đèn LED chiếu sáng panel âm trần, Model: PK-LED24W, công suất 24W, mới 100%"
-    score_det = score_tier4_description(pred_desc, gold_desc)
-    assert 1.0 <= score_det.score <= 5.0
-    assert score_det.score >= 4.0
-    assert score_det.used_llm_judge is False
+    assert score_tier4_description(gold_desc, gold_desc).score == pytest.approx(5.0)
+
+    # Missing condition loses the condition point
+    no_cond = "Đèn LED chiếu sáng panel âm trần, Model: PK-LED24W, công suất 24W, điện áp 220V"
+    assert score_tier4_description(no_cond, gold_desc).score == pytest.approx(4.0)
+
+    # Mismatched condition loses the condition point
+    used_cond = "Đèn LED chiếu sáng panel âm trần, Model: PK-LED24W, công suất 24W, điện áp 220V, đã qua sử dụng"
+    assert score_tier4_description(used_cond, gold_desc).score == pytest.approx(4.0)
+
+    # Wrong/missing model loses the Model/P/N point (24W/220V/100% must not count as model numbers)
+    wrong_model = "Đèn LED chiếu sáng panel âm trần, Model: OTHER-99, công suất 24W, điện áp 220V, mới 100%"
+    assert score_tier4_description(wrong_model, gold_desc).score == pytest.approx(4.0)
+    missing_model = "Đèn LED chiếu sáng panel âm trần, công suất 24W, điện áp 220V, mới 100%"
+    assert score_tier4_description(missing_model, gold_desc).score == pytest.approx(4.0)
 
     score_judge = score_tier4_description(
-        pred_desc, gold_desc, judge_fn=lambda p, g: 4.5
+        no_cond, gold_desc, judge_fn=lambda p, g: 4.5
     )
     assert score_judge.score == pytest.approx(4.5)
     assert score_judge.used_llm_judge is True
