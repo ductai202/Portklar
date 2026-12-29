@@ -32,14 +32,24 @@ function escapeXml(value: string): string {
 }
 
 function unescapeXml(value: string): string {
-  return value
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, '&');
+  return value.replace(
+    /&(#x[0-9a-fA-F]+|#\d+|lt|gt|quot|apos|amp);/g,
+    (match, entity: string) => {
+      if (entity === 'lt') return '<';
+      if (entity === 'gt') return '>';
+      if (entity === 'quot') return '"';
+      if (entity === 'apos') return "'";
+      if (entity === 'amp') return '&';
+
+      const isHex = entity.startsWith('#x');
+      const rawNum = isHex ? entity.slice(2) : entity.slice(1);
+      const codePoint = parseInt(rawNum, isHex ? 16 : 10);
+      if (!Number.isInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff) {
+        throw new PortklarXmlError(`Invalid XML numeric character reference: ${match}`);
+      }
+      return String.fromCodePoint(codePoint);
+    },
+  );
 }
 
 function tag(name: string, value: string | number | boolean | null | undefined): string {
@@ -286,7 +296,10 @@ export function parsePortklarXml(xml: string): PortklarDeclarationDto {
     throw new PortklarXmlError('XML payload is empty');
   }
 
-  const withoutDecl = xml.replace(/^\s*<\?xml[\s\S]*?\?>\s*/i, '').trim();
+  const withoutDecl = xml
+    .replace(/^\s*<\?xml[\s\S]*?\?>\s*/i, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .trim();
   if (!withoutDecl.startsWith('<PortklarDeclaration')) {
     throw new PortklarXmlError('Root element must be <PortklarDeclaration version="1.0">');
   }
@@ -303,9 +316,14 @@ export function parsePortklarXml(xml: string): PortklarDeclarationDto {
     throw new PortklarXmlError('Unsupported or missing PortklarDeclaration version (expected "1.0")');
   }
 
-  const closeRootIdx = withoutDecl.lastIndexOf('</PortklarDeclaration>');
+  const closeRootTag = '</PortklarDeclaration>';
+  const closeRootIdx = withoutDecl.lastIndexOf(closeRootTag);
   if (closeRootIdx === -1) {
     throw new PortklarXmlError('Missing closing </PortklarDeclaration> tag');
+  }
+  const afterRoot = withoutDecl.slice(closeRootIdx + closeRootTag.length).trim();
+  if (afterRoot.length > 0) {
+    throw new PortklarXmlError('Unexpected trailing content after </PortklarDeclaration>');
   }
   const body = withoutDecl.slice(rootOpenMatch[0].length, closeRootIdx);
 
@@ -354,39 +372,46 @@ export function parsePortklarXml(xml: string): PortklarDeclarationDto {
   );
 
   const linesXml = getTagContent(body, 'Lines') ?? '';
-  const lines: ExportLineItem[] = getAllBlocks(linesXml, 'Line').map((block, idx) => ({
-    lineNo: getOptionalNumber(block, 'LineNo') ?? idx + 1,
-    itemCode: getText(block, 'ItemCode'),
-    descriptionRaw: getText(block, 'DescriptionRaw') ?? '',
-    standardDescriptionVi: getText(block, 'StandardDescriptionVi'),
-    hs8Proposed: getText(block, 'Hs8Proposed'),
-    selectedHs8: getText(block, 'SelectedHs8'),
-    originCountry: getText(block, 'OriginCountry'),
-    quantity: getOptionalNumber(block, 'Quantity') ?? 0,
-    unit: getText(block, 'Unit'),
-    quantity2: getOptionalNumber(block, 'Quantity2'),
-    unit2: getText(block, 'Unit2'),
-    unitPrice: getOptionalNumber(block, 'UnitPrice') ?? 0,
-    invoiceValue: getOptionalNumber(block, 'InvoiceValue') ?? 0,
-    currency: getText(block, 'Currency'),
-    taxableUnitPrice: getOptionalNumber(block, 'TaxableUnitPrice'),
-    taxableValue: getOptionalNumber(block, 'TaxableValue'),
-    allocatedChargeVnd: getOptionalNumber(block, 'AllocatedChargeVnd'),
-    importTariffCode: getText(block, 'ImportTariffCode'),
-    mfnRate: getOptionalNumber(block, 'MfnRate'),
-    importDutyAmount: getOptionalNumber(block, 'ImportDutyAmount'),
-    exciseTariffCode: getText(block, 'ExciseTariffCode'),
-    exciseRate: getOptionalNumber(block, 'ExciseRate'),
-    exciseAmount: getOptionalNumber(block, 'ExciseAmount'),
-    envTariffCode: getText(block, 'EnvTariffCode'),
-    envRate: getOptionalNumber(block, 'EnvRate'),
-    envAmount: getOptionalNumber(block, 'EnvAmount'),
-    vatTariffCode: getText(block, 'VatTariffCode'),
-    vatRate: getOptionalNumber(block, 'VatRate'),
-    vatAmount: getOptionalNumber(block, 'VatAmount'),
-    exportRate: getOptionalNumber(block, 'ExportRate'),
-    exportDutyAmount: getOptionalNumber(block, 'ExportDutyAmount'),
-  }));
+  const lines: ExportLineItem[] = getAllBlocks(linesXml, 'Line').map((block, idx) => {
+    const parsedLineNo = getOptionalNumber(block, 'LineNo');
+    const lineNo = parsedLineNo ?? idx + 1;
+    if (!Number.isInteger(lineNo) || lineNo < 1) {
+      throw new PortklarXmlError(`Invalid <LineNo> in <Line>: ${lineNo} (must be integer >= 1)`);
+    }
+    return {
+      lineNo,
+      itemCode: getText(block, 'ItemCode'),
+      descriptionRaw: getText(block, 'DescriptionRaw') ?? '',
+      standardDescriptionVi: getText(block, 'StandardDescriptionVi'),
+      hs8Proposed: getText(block, 'Hs8Proposed'),
+      selectedHs8: getText(block, 'SelectedHs8'),
+      originCountry: getText(block, 'OriginCountry'),
+      quantity: getOptionalNumber(block, 'Quantity') ?? 0,
+      unit: getText(block, 'Unit'),
+      quantity2: getOptionalNumber(block, 'Quantity2'),
+      unit2: getText(block, 'Unit2'),
+      unitPrice: getOptionalNumber(block, 'UnitPrice') ?? 0,
+      invoiceValue: getOptionalNumber(block, 'InvoiceValue') ?? 0,
+      currency: getText(block, 'Currency'),
+      taxableUnitPrice: getOptionalNumber(block, 'TaxableUnitPrice'),
+      taxableValue: getOptionalNumber(block, 'TaxableValue'),
+      allocatedChargeVnd: getOptionalNumber(block, 'AllocatedChargeVnd'),
+      importTariffCode: getText(block, 'ImportTariffCode'),
+      mfnRate: getOptionalNumber(block, 'MfnRate'),
+      importDutyAmount: getOptionalNumber(block, 'ImportDutyAmount'),
+      exciseTariffCode: getText(block, 'ExciseTariffCode'),
+      exciseRate: getOptionalNumber(block, 'ExciseRate'),
+      exciseAmount: getOptionalNumber(block, 'ExciseAmount'),
+      envTariffCode: getText(block, 'EnvTariffCode'),
+      envRate: getOptionalNumber(block, 'EnvRate'),
+      envAmount: getOptionalNumber(block, 'EnvAmount'),
+      vatTariffCode: getText(block, 'VatTariffCode'),
+      vatRate: getOptionalNumber(block, 'VatRate'),
+      vatAmount: getOptionalNumber(block, 'VatAmount'),
+      exportRate: getOptionalNumber(block, 'ExportRate'),
+      exportDutyAmount: getOptionalNumber(block, 'ExportDutyAmount'),
+    };
+  });
 
   const warningsXml = getTagContent(body, 'Warnings') ?? '';
   const warnings: ExportWarning[] = getAllBlocks(warningsXml, 'Warning').map((block) => {
@@ -394,12 +419,16 @@ export function parsePortklarXml(xml: string): PortklarDeclarationDto {
     if (!VALID_SEVERITIES.has(severityRaw)) {
       throw new PortklarXmlError(`Invalid warning <Severity>: ${severityRaw}`);
     }
+    const lineNo = getOptionalNumber(block, 'LineNo');
+    if (lineNo !== null && (!Number.isInteger(lineNo) || lineNo < 1)) {
+      throw new PortklarXmlError(`Invalid <LineNo> in <Warning>: ${lineNo} (must be integer >= 1)`);
+    }
     return {
       code: getText(block, 'Code') ?? 'GENERAL',
       severity: severityRaw,
       messageVi: getText(block, 'MessageVi') ?? '',
       legalBasis: getText(block, 'LegalBasis'),
-      lineNo: getOptionalNumber(block, 'LineNo'),
+      lineNo,
       resolved: getOptionalBoolean(block, 'Resolved'),
     };
   });

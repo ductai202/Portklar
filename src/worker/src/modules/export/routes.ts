@@ -50,6 +50,7 @@ interface LineItemRow {
 }
 
 interface WarningRow {
+  line_item_id: string | null;
   code: string;
   severity: WarningSeverity;
   message_vi: string;
@@ -115,7 +116,7 @@ async function loadFullShipmentForExport(
       [shipmentId, tenantId],
     ),
     db.query<WarningRow>(
-      `SELECT code, severity, message_vi, legal_basis, resolved
+      `SELECT line_item_id, code, severity, message_vi, legal_basis, resolved
        FROM shipments.warnings
        WHERE shipment_id = $1 AND tenant_id = $2
        ORDER BY created_at ASC`,
@@ -173,11 +174,17 @@ async function loadFullShipmentForExport(
     };
   });
 
+  const lineNoById = new Map<string, number>();
+  for (const l of lineRows) {
+    lineNoById.set(l.id, l.line_no);
+  }
+
   const warnings: ExportWarning[] = warningRows.map((w) => ({
     code: w.code,
     severity: w.severity,
     messageVi: w.message_vi,
     legalBasis: w.legal_basis,
+    lineNo: w.line_item_id ? (lineNoById.get(w.line_item_id) ?? null) : null,
     resolved: w.resolved,
   }));
 
@@ -294,6 +301,8 @@ export function createExportRoutes(deps: ExportRoutesDeps) {
         ],
       );
 
+      const lineIdByLineNo = new Map<number, string>();
+
       for (let offset = 0; offset < dto.lines.length; offset += BATCH_SIZE) {
         const chunk = dto.lines.slice(offset, offset + BATCH_SIZE);
         const params: unknown[] = [];
@@ -301,12 +310,14 @@ export function createExportRoutes(deps: ExportRoutesDeps) {
 
         for (let i = 0; i < chunk.length; i++) {
           const line = chunk[i];
+          const lineId = crypto.randomUUID();
+          lineIdByLineNo.set(line.lineNo, lineId);
           const base = i * 18;
           tuples.push(
             `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12}, $${base + 13}, $${base + 14}, $${base + 15}, $${base + 16}, $${base + 17}, $${base + 18}::jsonb)`,
           );
           params.push(
-            crypto.randomUUID(),
+            lineId,
             tenant.tenantId,
             shipmentId,
             line.lineNo,
@@ -362,25 +373,30 @@ export function createExportRoutes(deps: ExportRoutesDeps) {
 
         for (let i = 0; i < chunk.length; i++) {
           const w = chunk[i];
-          const base = i * 8;
+          const base = i * 9;
+          const lineItemId =
+            w.lineNo !== null && w.lineNo !== undefined
+              ? (lineIdByLineNo.get(w.lineNo) ?? null)
+              : null;
           tuples.push(
-            `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8})`,
+            `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9})`,
           );
           params.push(
             crypto.randomUUID(),
             tenant.tenantId,
             shipmentId,
-            null,
+            lineItemId,
             w.code,
             w.severity,
             w.messageVi,
             w.legalBasis ?? null,
+            w.resolved ?? false,
           );
         }
 
         await deps.db.query(
           `INSERT INTO shipments.warnings (
-             id, tenant_id, shipment_id, line_item_id, code, severity, message_vi, legal_basis
+             id, tenant_id, shipment_id, line_item_id, code, severity, message_vi, legal_basis, resolved
            ) VALUES ${tuples.join(', ')}`,
           params,
         );
@@ -418,6 +434,7 @@ export function createExportRoutes(deps: ExportRoutesDeps) {
         shipmentId,
         status: 'APPROVED',
         learnedCount: result.learnedCount,
+        alreadyApproved: result.alreadyApproved,
       });
     } catch (err) {
       if (err instanceof ShipmentNotFoundError) {

@@ -1,5 +1,5 @@
 import type { QueryExecutor } from '../../db/client';
-import type { Direction, RegimeCode } from '../shipments/types';
+import type { Direction, RegimeCode, ShipmentStatus } from '../shipments/types';
 
 const BATCH_SIZE = 250;
 const HS8_REGEX = /^\d{8}$/;
@@ -18,6 +18,7 @@ interface ShipmentApprovalRow {
   reference_no: string;
   direction: Direction;
   regime_code: RegimeCode;
+  status: ShipmentStatus;
   currency: string | null;
 }
 
@@ -59,9 +60,9 @@ export async function approveShipmentAndLearn(
   tenantId: string,
   shipmentId: string,
   approvedBy?: string | null,
-): Promise<{ learnedCount: number }> {
+): Promise<{ learnedCount: number; alreadyApproved: boolean }> {
   const shipments = await db.query<ShipmentApprovalRow>(
-    `SELECT id, tenant_id, client_id, reference_no, direction, regime_code, currency
+    `SELECT id, tenant_id, client_id, reference_no, direction, regime_code, status, currency
      FROM shipments.shipments
      WHERE id = $1 AND tenant_id = $2
      LIMIT 1`,
@@ -73,6 +74,10 @@ export async function approveShipmentAndLearn(
   }
 
   const shipment = shipments[0];
+
+  if (shipment.status === 'APPROVED' || shipment.status === 'EXPORTED') {
+    return { learnedCount: 0, alreadyApproved: true };
+  }
 
   await db.query(
     `UPDATE shipments.shipments
@@ -156,5 +161,5 @@ export async function approveShipmentAndLearn(
     );
   }
 
-  return { learnedCount: learnable.length };
+  return { learnedCount: learnable.length, alreadyApproved: false };
 }

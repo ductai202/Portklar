@@ -282,7 +282,7 @@ function createInMemoryExportDb(): QueryExecutor & {
       }
 
       if (normalized.startsWith('insert into shipments.warnings')) {
-        const colsPerRow = 8;
+        const colsPerRow = 9;
         const rowCount = Math.floor(params.length / colsPerRow);
         const inserted: WarningRow[] = [];
         const now = new Date().toISOString();
@@ -297,7 +297,7 @@ function createInMemoryExportDb(): QueryExecutor & {
             severity: params[base + 5] as WarningRow['severity'],
             message_vi: params[base + 6] as string,
             legal_basis: params[base + 7] as string | null,
-            resolved: false,
+            resolved: Boolean(params[base + 8]),
             created_at: now,
           };
           warnings.push(row);
@@ -660,5 +660,229 @@ describe('Task 5: Export & Integration Module', () => {
     };
     expect(importBody.status).toBe('DRAFT');
     expect(importBody.lineCount).toBe(3);
+  });
+
+  it('preserves warning lineNo and resolved across API XML export/import', async () => {
+    const db = createInMemoryExportDb();
+    db.clients.push({ id: 'client-w', tenant_id: 'tenant-w' });
+    db.shipments.push({
+      id: 'ship-w1',
+      tenant_id: 'tenant-w',
+      client_id: 'client-w',
+      reference_no: 'TK-WARN-1',
+      direction: 'IMPORT',
+      regime_code: 'A11',
+      status: 'APPROVED',
+      incoterms: 'CIF',
+      currency: 'USD',
+      exchange_rate: 25400,
+      header_data: {},
+      progress_pct: 90,
+      created_by: 'user-w',
+      approved_by: 'user-w',
+      approved_at: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    db.lineItems.push(
+      {
+        id: 'orig-line-1',
+        tenant_id: 'tenant-w',
+        shipment_id: 'ship-w1',
+        line_no: 1,
+        description_raw: 'Line 1',
+        description_vi: 'Hàng 1',
+        origin_country: 'CN',
+        quantity: 5,
+        unit: 'PCE',
+        unit_price: 10,
+        invoice_value: 50,
+        currency: 'USD',
+        allocated_charge_vnd: 0,
+        hs8_proposed: '84818099',
+        hs8_final: '84818099',
+        mfn_rate: 5,
+        vat_rate: 10,
+        fta_code: null,
+        classification_tier: null,
+        confidence: null,
+        rationale: null,
+        metadata: {},
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: 'orig-line-2',
+        tenant_id: 'tenant-w',
+        shipment_id: 'ship-w1',
+        line_no: 2,
+        description_raw: 'Line 2',
+        description_vi: 'Hàng 2',
+        origin_country: 'JP',
+        quantity: 2,
+        unit: 'PCE',
+        unit_price: 20,
+        invoice_value: 40,
+        currency: 'USD',
+        allocated_charge_vnd: 0,
+        hs8_proposed: '84821000',
+        hs8_final: '84821000',
+        mfn_rate: 0,
+        vat_rate: 10,
+        fta_code: null,
+        classification_tier: null,
+        confidence: null,
+        rationale: null,
+        metadata: {},
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    );
+    db.warnings.push({
+      id: 'orig-warn-1',
+      tenant_id: 'tenant-w',
+      shipment_id: 'ship-w1',
+      line_item_id: 'orig-line-2',
+      code: 'LABEL_CHECK',
+      severity: 'WARNING',
+      message_vi: 'Đã kiểm tra nhãn dòng 2',
+      legal_basis: 'NĐ 43/2017/NĐ-CP',
+      resolved: true,
+      created_at: new Date().toISOString(),
+    });
+
+    const app = createApp({ db, jwtSecret: JWT_SECRET });
+    const token = await makeToken('tenant-w', 'user-w');
+
+    const exportRes = await app.request('/api/shipments/ship-w1/export/portklar-xml', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(exportRes.status).toBe(200);
+    const exportedXml = await exportRes.text();
+    expect(exportedXml).toContain('<LineNo>2</LineNo>');
+    expect(exportedXml).toContain('<Resolved>true</Resolved>');
+
+    const importRes = await app.request('/api/shipments/import/portklar-xml', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ clientId: 'client-w', xml: exportedXml }),
+    });
+    expect(importRes.status).toBe(201);
+    const { shipmentId } = (await importRes.json()) as { shipmentId: string };
+
+    const importedLine2 = db.lineItems.find(
+      (l) => l.shipment_id === shipmentId && l.line_no === 2,
+    );
+    const importedWarn = db.warnings.find((w) => w.shipment_id === shipmentId);
+    expect(importedLine2).toBeDefined();
+    expect(importedWarn).toBeDefined();
+    expect(importedWarn!.line_item_id).toBe(importedLine2!.id);
+    expect(importedWarn!.resolved).toBe(true);
+  });
+
+  it('keeps approveShipmentAndLearn idempotent without downgrading EXPORTED or duplicating memory', async () => {
+    const db = createInMemoryExportDb();
+    db.clients.push({ id: 'client-i', tenant_id: 'tenant-i' });
+    db.shipments.push({
+      id: 'ship-i1',
+      tenant_id: 'tenant-i',
+      client_id: 'client-i',
+      reference_no: 'TK-IDEM-1',
+      direction: 'IMPORT',
+      regime_code: 'A11',
+      status: 'READY_FOR_REVIEW',
+      incoterms: 'CIF',
+      currency: 'USD',
+      exchange_rate: 25400,
+      header_data: {},
+      progress_pct: 90,
+      created_by: 'user-i',
+      approved_by: null,
+      approved_at: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    db.lineItems.push({
+      id: 'line-i1',
+      tenant_id: 'tenant-i',
+      shipment_id: 'ship-i1',
+      line_no: 1,
+      description_raw: 'Gearbox',
+      description_vi: 'Hộp số công nghiệp',
+      origin_country: 'DE',
+      quantity: 1,
+      unit: 'PCE',
+      unit_price: 500,
+      invoice_value: 500,
+      currency: 'USD',
+      allocated_charge_vnd: 0,
+      hs8_proposed: '84834090',
+      hs8_final: '84834090',
+      mfn_rate: 0,
+      vat_rate: 10,
+      fta_code: null,
+      classification_tier: null,
+      confidence: null,
+      rationale: null,
+      metadata: {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    const first = await approveShipmentAndLearn(db, 'tenant-i', 'ship-i1', 'user-i');
+    expect(first).toEqual({ learnedCount: 1, alreadyApproved: false });
+    expect(db.tenantMemory).toHaveLength(1);
+
+    // Transition to EXPORTED, then re-approve
+    db.shipments[0].status = 'EXPORTED';
+    const second = await approveShipmentAndLearn(db, 'tenant-i', 'ship-i1', 'user-i');
+    expect(second).toEqual({ learnedCount: 0, alreadyApproved: true });
+    expect(db.shipments[0].status).toBe('EXPORTED');
+    expect(db.tenantMemory).toHaveLength(1);
+  });
+
+  it('rejects invalid numeric XML entities, comments/trailing junk, and bad lineNo with PortklarXmlError (400)', async () => {
+    const baseXml = serializePortklarXml(makeSampleShipment('IMPORT', 1));
+
+    // Invalid numeric entity (> 0x10ffff) throws PortklarXmlError instead of RangeError
+    const badEntityXml = baseXml.replace('REF-2026-001', 'REF-&#x999999;');
+    expect(() => parsePortklarXml(badEntityXml)).toThrow(PortklarXmlError);
+
+    // Trailing content after </PortklarDeclaration>
+    expect(() => parsePortklarXml(`${baseXml}\n<Extra/>`)).toThrow(PortklarXmlError);
+
+    // Invalid non-integer / zero lineNo
+    expect(() => parsePortklarXml(baseXml.replace('<LineNo>1</LineNo>', '<LineNo>0</LineNo>'))).toThrow(
+      PortklarXmlError,
+    );
+    expect(() => parsePortklarXml(baseXml.replace('<LineNo>1</LineNo>', '<LineNo>1.5</LineNo>'))).toThrow(
+      PortklarXmlError,
+    );
+
+    // Comments are stripped cleanly before parsing
+    const withComment = baseXml.replace(
+      '<Header>',
+      '<!-- Header comment --><Header><!-- inner -->',
+    );
+    expect(parsePortklarXml(withComment).header.referenceNo).toBe('REF-2026-001');
+
+    // API returns 400 on invalid numeric entity
+    const db = createInMemoryExportDb();
+    db.clients.push({ id: 'client-x', tenant_id: 'tenant-x' });
+    const app = createApp({ db, jwtSecret: JWT_SECRET });
+    const token = await makeToken('tenant-x', 'user-x');
+
+    const res = await app.request('/api/shipments/import/portklar-xml', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ clientId: 'client-x', xml: badEntityXml }),
+    });
+    expect(res.status).toBe(400);
   });
 });
