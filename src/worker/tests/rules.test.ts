@@ -188,4 +188,104 @@ describe('Deterministic Rules & Compliance Engine', () => {
     expect(evalResult.hasErrors).toBe(true);
     expect(evalResult.allocation.totalAllocatedInvoiceCurrency).toBe(30);
   });
+
+  it('emits INVALID_EXCHANGE_RATE when totalLocalChargeVnd > 0 and non-VND exchangeRate is omitted, but not when charge is 0', async () => {
+    const mockDb: QueryExecutor = {
+      async query<T = Record<string, unknown>>(sql: string): Promise<T[]> {
+        if (sql.includes('shared.tariff_items')) {
+          return [
+            {
+              hs8: '94051191',
+              mfn_rate: 0.15,
+              vat_rate: 0.1,
+              fta_rates: {},
+            },
+          ] as T[];
+        }
+        return [] as T[];
+      },
+    };
+
+    const lines: ProposedLine[] = [
+      {
+        lineNo: 1,
+        rawDescription: 'LED Panel Light',
+        standardDescriptionVi: 'Đèn LED tấm',
+        quantity: 10,
+        unit: 'PCE',
+        unitPrice: 20,
+        invoiceValue: 200,
+        selectedHs8: '94051191',
+        top3Hs: [{ hs8: '94051191', confidence: 0.95 }],
+        confidenceScore: 0.95,
+        evidenceSource: 'shared_tariff',
+      },
+    ];
+
+    const withChargeNoRate = await evaluateShipmentRules(mockDb, {
+      header: { currency: 'USD', invoiceTotal: 200 },
+      lines,
+      totalLocalChargeVnd: 500_000,
+    });
+    expect(withChargeNoRate.warnings.some((w) => w.code === 'INVALID_EXCHANGE_RATE')).toBe(true);
+
+    const noChargeNoRate = await evaluateShipmentRules(mockDb, {
+      header: { currency: 'USD', invoiceTotal: 200 },
+      lines,
+    });
+    expect(noChargeNoRate.warnings.some((w) => w.code === 'INVALID_EXCHANGE_RATE')).toBe(false);
+  });
+
+  it('suppresses seeded MVP_COMPLIANCE_RULES when shared.compliance_rules overrides with active = false', async () => {
+    const mockDb: QueryExecutor = {
+      async query<T = Record<string, unknown>>(sql: string): Promise<T[]> {
+        if (sql.includes('shared.tariff_items')) {
+          return [
+            {
+              hs8: '94051191',
+              mfn_rate: 0.15,
+              vat_rate: 0.1,
+              fta_rates: {},
+            },
+          ] as T[];
+        }
+        if (sql.includes('shared.compliance_rules')) {
+          return [
+            {
+              id: 'rule-led-qcvn19',
+              hs_prefix: '9405',
+              rule_type: 'QUALITY_INSPECTION',
+              authority: 'BKHCN',
+              legal_basis: 'QCVN 19:2019/BKHCN',
+              title_vi: 'Disabled LED rule',
+              requirement_vi: 'Disabled',
+              severity: 'WARNING',
+              keywords: ['led'],
+              active: false,
+            },
+          ] as T[];
+        }
+        return [] as T[];
+      },
+    };
+
+    const validation = await validateTariffAndPolicies(mockDb, [
+      {
+        lineNo: 1,
+        rawDescription: 'LED Panel Light',
+        standardDescriptionVi: 'Đèn LED tấm',
+        quantity: 10,
+        unit: 'PCE',
+        unitPrice: 20,
+        invoiceValue: 200,
+        selectedHs8: '94051191',
+        top3Hs: [{ hs8: '94051191', confidence: 0.95 }],
+        confidenceScore: 0.95,
+        evidenceSource: 'shared_tariff',
+      },
+    ]);
+
+    expect(validation.warnings.some((w) => w.code === 'KTCN_LED_REQUIRED')).toBe(false);
+    expect(validation.lines[0]?.matchedRuleIds).not.toContain('rule-led-qcvn19');
+  });
 });

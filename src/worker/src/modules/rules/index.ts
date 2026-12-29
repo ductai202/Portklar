@@ -18,10 +18,19 @@ export async function evaluateShipmentRules(
   input: RulesEvaluationInput,
 ): Promise<RulesEvaluationResult> {
   const crossDocWarnings = verifyCrossDocuments(input.header, input.lines);
+  const totalLocalChargeVnd = input.totalLocalChargeVnd ?? 0;
+  const isVnd = input.header.currency?.trim().toUpperCase() === 'VND';
+  const exchangeRate =
+    input.header.exchangeRate !== undefined
+      ? input.header.exchangeRate
+      : totalLocalChargeVnd > 0 && !isVnd
+        ? 0
+        : 1;
+
   const allocation = allocateLocalCharges(
     input.lines,
-    input.totalLocalChargeVnd ?? 0,
-    input.header.exchangeRate ?? 1,
+    totalLocalChargeVnd,
+    exchangeRate,
   );
   const validation = await validateTariffAndPolicies(db, input.lines);
 

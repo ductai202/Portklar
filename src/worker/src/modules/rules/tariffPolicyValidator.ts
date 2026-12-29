@@ -109,8 +109,7 @@ function formatLlmComplianceNote(note: string): string {
 async function loadEffectiveComplianceRules(db: QueryExecutor): Promise<ComplianceRule[]> {
   const rows = await db.query<ComplianceRuleRow>(
     `SELECT id, hs_prefix, rule_type, authority, legal_basis, title_vi, requirement_vi, severity, keywords, active
-     FROM shared.compliance_rules
-     WHERE active = TRUE`,
+     FROM shared.compliance_rules`,
   );
 
   const byId = new Map<string, ComplianceRule>();
