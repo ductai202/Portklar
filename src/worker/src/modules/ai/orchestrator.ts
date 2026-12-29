@@ -6,7 +6,181 @@ import type { Direction, RegimeCode, ShipmentStatus, WarningSeverity } from '../
 import { classifyLineItem, type LineAdvisory } from './classifier';
 import { extractShipmentDocuments, type StoredDocInput } from './extractor';
 import { ProviderConfigError, type LLMProvider } from './providers/types';
-import { hybridRetrieve } from './retriever';
+import { hybridRetrieve, type MemoryMatch, type RetrievalBundle, type TariffCandidate } from './retriever';
+
+function cosineSimilarity(a: number[], b: number[]): number {
+  if (a.length === 0 || a.length !== b.length) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  const denom = Math.sqrt(na) * Math.sqrt(nb);
+  return denom > 0 ? dot / denom : 0;
+}
+
+function parseVectorLiteral(raw: unknown): number[] | null {
+  if (Array.isArray(raw)) {
+    const nums = raw.map(Number);
+    return nums.every(Number.isFinite) ? nums : null;
+  }
+  if (typeof raw === 'string' && raw.startsWith('[') && raw.endsWith(']')) {
+    const nums = raw
+      .slice(1, -1)
+      .split(',')
+      .map((s) => Number(s.trim()));
+    return nums.length > 0 && nums.every(Number.isFinite) ? nums : null;
+  }
+  return null;
+}
+
+function tokenize(text: string): string[] {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2);
+}
+
+function tokenOverlapScore(queryTokens: string[], candidateText: string): number {
+  if (queryTokens.length === 0) return 0;
+  const target = new Set(tokenize(candidateText));
+  let hits = 0;
+  for (const tok of queryTokens) {
+    if (target.has(tok)) hits++;
+  }
+  return hits / queryTokens.length;
+}
+
+interface PrefetchedMemoryRow {
+  id: string;
+  tenant_id: string;
+  client_id: string | null;
+  source_type: 'ECUS_QDTQ' | 'APPROVED_DRAFT' | 'MANUAL';
+  declaration_no: string | null;
+  direction: 'IMPORT' | 'EXPORT' | null;
+  regime_code: string | null;
+  product_description: string;
+  hs8: string;
+  origin_country: string | null;
+  unit: string | null;
+  unit_price: string | number | null;
+  currency: string | null;
+  metadata: Record<string, unknown> | null;
+  embedding: unknown;
+}
+
+interface PrefetchedTariffRow {
+  hs8: string;
+  description_vi: string;
+  description_en: string | null;
+  unit: string | null;
+  mfn_rate: string | number | null;
+  vat_rate: string | number | null;
+  fta_rates: Record<string, number> | null;
+  version_year: number | null;
+}
+
+async function buildBatchedRetrievals(
+  db: QueryExecutor,
+  tenantId: string,
+  queryTexts: string[],
+  queryVectors: Array<number[] | null>,
+  topK = 5,
+): Promise<RetrievalBundle[]> {
+  if (queryTexts.length === 0) return [];
+
+  // Single query per table keeps us well under Cloudflare Workers Free Tier's 50-subrequest cap
+  const [memoryRows, tariffRows] = await Promise.all([
+    db.query<PrefetchedMemoryRow>(
+      `SELECT id, tenant_id, client_id, source_type, declaration_no, direction, regime_code,
+              product_description, hs8, origin_country, unit, unit_price, currency, metadata, embedding
+       FROM tenant_memory.entries
+       WHERE tenant_id = $1
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [tenantId],
+    ),
+    db.query<PrefetchedTariffRow>(
+      `SELECT hs8, description_vi, description_en, unit, mfn_rate, vat_rate, fta_rates, version_year
+       FROM shared.tariff_items
+       ORDER BY hs8
+       LIMIT 200`,
+    ),
+  ]);
+
+  const parsedMemory = memoryRows.map((row) => ({
+    row,
+    vec: parseVectorLiteral(row.embedding),
+  }));
+
+  return queryTexts.map((queryText, i) => {
+    const qTokens = tokenize(queryText);
+    const qVec = queryVectors[i] ?? null;
+
+    const memoryMatches: MemoryMatch[] = parsedMemory
+      .map(({ row, vec }) => {
+        const vecSim = qVec && vec ? cosineSimilarity(qVec, vec) : 0;
+        const lexScore = tokenOverlapScore(qTokens, row.product_description ?? '');
+        const score = vecSim * 0.6 + lexScore * 0.4;
+        return {
+          id: row.id,
+          tenantId: row.tenant_id,
+          clientId: row.client_id ?? null,
+          sourceType: row.source_type ?? 'ECUS_QDTQ',
+          declarationNo: row.declaration_no ?? null,
+          direction: row.direction ?? null,
+          regimeCode: row.regime_code ?? null,
+          productDescription: row.product_description,
+          hs8: row.hs8,
+          originCountry: row.origin_country ?? null,
+          unit: row.unit ?? null,
+          unitPrice: row.unit_price !== null && row.unit_price !== undefined ? Number(row.unit_price) : null,
+          currency: row.currency ?? null,
+          metadata: row.metadata ?? {},
+          vectorScore: vecSim || undefined,
+          ftsScore: lexScore || undefined,
+          rrfScore: score,
+        };
+      })
+      .filter((m) => m.rrfScore > 0.05)
+      .sort((a, b) => b.rrfScore - a.rrfScore)
+      .slice(0, topK);
+
+    const tariffCandidates: TariffCandidate[] = tariffRows
+      .map((row) => {
+        const text = `${row.hs8} ${row.description_vi ?? ''} ${row.description_en ?? ''}`;
+        return {
+          row,
+          score: tokenOverlapScore(qTokens, text),
+        };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK)
+      .map(({ row }) => ({
+        hs8: row.hs8,
+        descriptionVi: row.description_vi,
+        descriptionEn: row.description_en ?? null,
+        unit: row.unit ?? null,
+        mfnRate: row.mfn_rate !== null && row.mfn_rate !== undefined ? Number(row.mfn_rate) : null,
+        vatRate: row.vat_rate !== null && row.vat_rate !== undefined ? Number(row.vat_rate) : null,
+        ftaRates: row.fta_rates ?? {},
+        versionYear: row.version_year ?? 2026,
+      }));
+
+    return {
+      memoryMatches,
+      tariffCandidates,
+    };
+  });
+}
+
+const CLASSIFY_CONCURRENCY = 4;
 
 const INSERT_BATCH_SIZE = 200;
 
@@ -174,17 +348,22 @@ export async function analyzeShipment(
       }
     }
 
-    const advisories: LineAdvisory[] = [];
-    for (let i = 0; i < extracted.lines.length; i++) {
-      const line = extracted.lines[i];
-      const retrieval = await hybridRetrieve(
-        deps.db,
-        tenantId,
-        queryTexts[i] ?? line.rawDescription,
-        queryVectors[i] ?? null,
+    const retrievals =
+      extracted.lines.length === 1
+        ? [await hybridRetrieve(deps.db, tenantId, queryTexts[0] ?? extracted.lines[0].rawDescription, queryVectors[0] ?? null)]
+        : await buildBatchedRetrievals(deps.db, tenantId, queryTexts, queryVectors);
+
+    const advisories: LineAdvisory[] = new Array(extracted.lines.length);
+    for (let offset = 0; offset < extracted.lines.length; offset += CLASSIFY_CONCURRENCY) {
+      const slice = extracted.lines.slice(offset, offset + CLASSIFY_CONCURRENCY);
+      const batchResults = await Promise.all(
+        slice.map((line, j) =>
+          classifyLineItem(line, shipment.direction, retrievals[offset + j], deps.llm),
+        ),
       );
-      const advisory = await classifyLineItem(line, shipment.direction, retrieval, deps.llm);
-      advisories.push(advisory);
+      for (let j = 0; j < batchResults.length; j++) {
+        advisories[offset + j] = batchResults[j];
+      }
     }
 
     const currency = extracted.header.currency ?? shipment.currency ?? 'USD';

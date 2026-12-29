@@ -245,6 +245,10 @@ function mergeHeader(target: ExtractedHeader, incoming?: ExtractedHeader): void 
   }
 }
 
+function isHeaderOnlyCargoDoc(docType: string): boolean {
+  return docType === 'BillOfLading' || docType === 'ArrivalNotice' || docType === 'CO';
+}
+
 export async function extractShipmentDocuments(
   docs: StoredDocInput[],
   storage: ObjectStorage,
@@ -317,16 +321,28 @@ export async function extractShipmentDocuments(
       continue;
     }
 
+    const headerOnly = isHeaderOnlyCargoDoc(doc.docType);
     const mimeType = doc.contentType ?? inferMimeType(doc.fileName);
     const llmResult = await llm.generateJson<LlmCargoExtractionResult>({
-      systemInstruction:
-        'You are a Vietnamese customs document extractor. Extract structured header fields and line items with provenance (file, pageOrSheet, row).',
-      prompt: `Extract CARGO_DOC (${doc.docType}) from ${doc.fileName}.\n\n${CARGO_EXTRACTION_SCHEMA_PROMPT}`,
+      systemInstruction: headerOnly
+        ? 'You are a Vietnamese customs document extractor. Extract ONLY header metadata (billOfLadingNo, blPackages, grossWeight, netWeight, incoterms, coOrigin, invoiceNo, invoiceDate, customsOffice) from this supporting document. ALWAYS return an empty "lines": [] array.'
+        : 'You are a Vietnamese customs document extractor. Extract structured header fields and commercial line items with provenance (file, pageOrSheet, row).',
+      prompt: headerOnly
+        ? `Extract header metadata ONLY from ${doc.docType} document ${doc.fileName}. Do NOT extract cargo summary lines into "lines" (return "lines": []).\n\n${CARGO_EXTRACTION_SCHEMA_PROMPT}`
+        : `Extract CARGO_DOC (${doc.docType}) from ${doc.fileName}.\n\n${CARGO_EXTRACTION_SCHEMA_PROMPT}`,
       attachments: [{ mimeType, dataBase64: arrayBufferToBase64(bytes), filename: doc.fileName }],
       temperature: 0,
     });
 
     mergeHeader(header, llmResult.header);
+    // Never append summary cargo text from B/L, Arrival Notice, or C/O as declaration line items
+    if (headerOnly) {
+      continue;
+    }
+    // Avoid duplicating line items if a Packing List arrives after an Invoice already populated lines
+    if (doc.docType === 'PackingList' && lines.length > 0) {
+      continue;
+    }
     for (const line of llmResult.lines ?? []) {
       lines.push({
         ...line,
