@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { cors } from 'hono/cors';
 import { NeonQueryExecutor, type QueryExecutor } from './db/client';
 import type { AppVariables, Env } from './env';
 import type { LLMProvider } from './modules/ai/providers/types';
@@ -13,10 +14,31 @@ export interface AppDeps {
   storage?: ObjectStorage;
   llm?: LLMProvider;
   jwtSecret?: string;
+  corsOrigin?: string;
 }
 
 export function createApp(deps: AppDeps) {
   const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+  app.use(
+    '/api/*',
+    cors({
+      origin: (origin, c) => {
+        const configured = deps.corsOrigin ?? c.env?.CORS_ORIGIN;
+        if (!configured || configured === '*') {
+          return origin || '*';
+        }
+        const allowed = configured
+          .split(',')
+          .map((s: string) => s.trim())
+          .filter(Boolean);
+        return allowed.includes(origin) ? origin : (allowed[0] ?? '');
+      },
+      allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Content-Type', 'Authorization'],
+      exposeHeaders: ['Content-Disposition'],
+    }),
+  );
 
   app.get('/api/health', (c) => {
     return c.json({
@@ -50,7 +72,12 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const db = new NeonQueryExecutor(env.DATABASE_URL);
     const storage = env.R2_BUCKET ? new R2ObjectStorage(env.R2_BUCKET) : undefined;
-    const app = createApp({ db, storage, jwtSecret: env.JWT_SECRET });
+    const app = createApp({
+      db,
+      storage,
+      jwtSecret: env.JWT_SECRET,
+      corsOrigin: env.CORS_ORIGIN,
+    });
     return app.fetch(request, env, ctx);
   },
 };

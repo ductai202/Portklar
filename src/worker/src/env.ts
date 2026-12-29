@@ -16,6 +16,7 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   R2_BUCKET?: R2Bucket;
   ENVIRONMENT?: string;
+  CORS_ORIGIN?: string;
 }
 
 export interface AppVariables {
