@@ -1,0 +1,15 @@
+{
+  "name": "portklar",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AI Vietnamese Customs Pre-declaration & Advisory Workbench",
+  "workspaces": [
+    "src/worker"
+  ],
+  "scripts": {
+    "test": "npm --workspace src/worker test",
+    "typecheck": "npm --workspace src/worker run typecheck",
+    "dev:worker": "npm --workspace src/worker run dev",
+    "deploy:worker": "npm --workspace src/worker run deploy"
+  }
+}

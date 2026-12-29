@@ -1,0 +1,16 @@
+name = "portklar-worker"
+main = "src/index.ts"
+compatibility_date = "2025-03-01"
+
+# Cloudflare R2 bucket for uploaded customs documents (free tier)
+[[r2_buckets]]
+binding = "R2_BUCKET"
+bucket_name = "portklar-documents"
+
+[vars]
+ENVIRONMENT = "development"
+
+# Secrets (set via `wrangler secret put <NAME>` in production, or `.dev.vars` locally):
+# - DATABASE_URL
+# - JWT_SECRET
+# - GEMINI_API_KEY
