@@ -58,29 +58,76 @@ class PywinautoDriver:
                 "pip install 'portklar-autofill[windows]'"
             ) from exc
 
-        self._app = Application(backend="uia").connect(title_re=title_regex)
-        self._window = self._app.window(title_re=title_regex)
-        self._window.set_focus()
+        try:
+            self._app = Application(backend="uia").connect(title_re=title_regex)
+            self._window = self._app.window(title_re=title_regex)
+            self._window.set_focus()
+        except Exception as exc:
+            raise RuntimeError(
+                f"Failed to connect to ECUS5VNACCS window matching {title_regex!r}: {exc}"
+            ) from exc
 
     def set_field(self, control_id: str, value: str) -> None:
         if self._window is None:
             raise RuntimeError("ECUS5VNACCS window is not connected.")
-        control = self._window.child_window(auto_id=control_id)
-        control.wait("ready", timeout=5)
-        control.set_edit_text(value)
+        try:
+            control = self._window.child_window(auto_id=control_id)
+            control.wait("ready", timeout=5)
+            wrapper = control.wrapper_object() if hasattr(control, "wrapper_object") else control
+            control_type = getattr(
+                getattr(wrapper, "element_info", None), "control_type", None
+            )
+
+            if control_type == "ComboBox" and hasattr(wrapper, "select"):
+                try:
+                    wrapper.select(value)
+                except Exception:
+                    wrapper.type_keys("^a{BACKSPACE}" + value, with_spaces=True)
+            elif hasattr(wrapper, "set_edit_text") and control_type in (None, "Edit"):
+                wrapper.set_edit_text(value)
+            elif hasattr(control, "set_edit_text") and control_type == "Edit":
+                control.set_edit_text(value)
+            else:
+                wrapper.type_keys("^a{BACKSPACE}" + value, with_spaces=True)
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"Failed to set ECUS field {control_id!r}: {exc}") from exc
 
     def trigger_excel_import_f6(self, excel_path: Path) -> None:
         if self._window is None:
             raise RuntimeError("ECUS5VNACCS window is not connected.")
-        from pywinauto.keyboard import send_keys
 
-        self._window.set_focus()
-        send_keys("{F6}")
-        # Wait for standard Windows file-open dialog and submit the workbook path.
-        file_dialog = self._app.window(title_re=r".*(Open|Mở|Chọn file).*")
-        file_dialog.wait("ready", timeout=10)
-        file_dialog.Edit.set_edit_text(str(excel_path))
-        send_keys("{ENTER}")
+        resolved = Path(excel_path).resolve()
+        if not resolved.is_file():
+            raise RuntimeError(f"Excel import file not found: {resolved}")
+
+        try:
+            from pywinauto.keyboard import send_keys
+        except ImportError as exc:
+            raise RuntimeError(
+                "pywinauto is not installed. Install optional Windows dependencies with: "
+                "pip install 'portklar-autofill[windows]'"
+            ) from exc
+
+        try:
+            self._window.set_focus()
+            send_keys("{F6}")
+            file_dialog = self._app.window(title_re=r".*(Open|Mở|Chọn file).*")
+            file_dialog.wait("ready", timeout=10)
+
+            file_name_edit = file_dialog.child_window(auto_id="1148", control_type="Edit")
+            if not file_name_edit.exists(timeout=2):
+                file_name_edit = file_dialog.child_window(control_type="Edit")
+            file_name_edit.wait("ready", timeout=5)
+            file_name_edit.set_edit_text(str(resolved))
+            file_dialog.type_keys("{ENTER}")
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(
+                f"Failed to trigger F6 Excel import for {resolved}: {exc}"
+            ) from exc
 
 
 @dataclass(frozen=True)

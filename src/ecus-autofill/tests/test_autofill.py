@@ -7,7 +7,7 @@ import pytest
 
 from portklar_autofill.cli import main as cli_main
 from portklar_autofill.field_map import ECUS_HEADER_FIELD_MAP
-from portklar_autofill.uia_driver import DryRunDriver, run_autofill
+from portklar_autofill.uia_driver import DryRunDriver, PywinautoDriver, run_autofill
 from portklar_autofill.xml_reader import (
     AutofillPayload,
     PortklarXmlReadError,
@@ -15,6 +15,7 @@ from portklar_autofill.xml_reader import (
 )
 
 # Exact XML shape emitted by src/worker/src/modules/export/portklarXml.ts
+# (plus optional <Header><InvoiceNo> for Commercial Invoice).
 SAMPLE_PORTKLAR_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <PortklarDeclaration version="1.0">
   <Header>
@@ -22,6 +23,7 @@ SAMPLE_PORTKLAR_XML = """<?xml version="1.0" encoding="UTF-8"?>
     <Direction>IMPORT</Direction>
     <RegimeCode>A11</RegimeCode>
     <Status>APPROVED</Status>
+    <InvoiceNo>INV-2026</InvoiceNo>
     <Incoterms>CIF</Incoterms>
     <Currency>USD</Currency>
     <ExchangeRate>25450.5</ExchangeRate>
@@ -32,7 +34,7 @@ SAMPLE_PORTKLAR_XML = """<?xml version="1.0" encoding="UTF-8"?>
   <LocalCharges>
     <Charge>
       <InvoiceSeries>1C26TPK</InvoiceSeries>
-      <InvoiceNo>INV-2026</InvoiceNo>
+      <InvoiceNo>THC-VAT-001</InvoiceNo>
       <Description>Phí THC tại cảng Cát Lái</Description>
       <AmountVnd>1500000</AmountVnd>
       <Currency>VND</Currency>
@@ -158,9 +160,41 @@ def test_run_autofill_fills_header_fields_in_order_and_triggers_f6_excel_import(
         if "IMPORT" in spec.directions and spec.control_id in control_ids_called
     ]
     assert control_ids_called == expected_order
-    assert len(field_actions) >= 7
+    assert [(a[1], a[2]) for a in field_actions] == [
+        ("txtSoThamChieu", "PKL-2026-0001"),
+        ("txtMaLoaiHinh", "A11"),
+        ("txtCoQuanHaiQuan", "Chi cục Hải quan Cảng Sài Gòn KV I"),
+        ("txtSoHoaDon", "INV-2026"),
+        ("cbDieuKienGiaoHang", "CIF"),
+        ("cbMaTienTe", "USD"),
+        ("txtTyGia", "25450.5"),
+        ("txtKhoanDieuChinhCong", "1500000"),
+    ]
     assert report.filled_fields["customs_office"] == "Chi cục Hải quan Cảng Sài Gòn KV I"
     assert report.filled_fields["local_charge_vnd"] == "1500000"
+
+
+def test_read_portklar_xml_does_not_conflate_local_charge_invoice_with_commercial_invoice(
+    tmp_path: Path,
+) -> None:
+    xml_without_header_invoice = SAMPLE_PORTKLAR_XML.replace(
+        "    <InvoiceNo>INV-2026</InvoiceNo>\n", ""
+    )
+    xml_path = tmp_path / "no_header_inv.xml"
+    xml_path.write_text(xml_without_header_invoice, encoding="utf-8")
+
+    payload = read_portklar_xml(xml_path)
+    assert payload.invoice_no is None
+    assert payload.local_charge_vnd == Decimal("1500000")
+
+
+def test_pywinauto_driver_rejects_missing_excel_before_sending_f6(tmp_path: Path) -> None:
+    driver = PywinautoDriver()
+    driver._window = object()  # simulate connected window without pywinauto
+    missing_excel = tmp_path / "missing.xlsx"
+
+    with pytest.raises(RuntimeError, match="not found"):
+        driver.trigger_excel_import_f6(missing_excel)
 
 
 def test_cli_dry_run_exits_0_and_prints_summary(
@@ -182,3 +216,6 @@ def test_cli_dry_run_exits_0_and_prints_summary(
     assert "A11" in captured.out
     assert "IMPORT" in captured.out
     assert "F6" in captured.out
+    assert "set_field txtSoThamChieu -> PKL-2026-0001" in captured.out
+    assert "set_field txtSoHoaDon -> INV-2026" in captured.out
+    assert "set_field txtKhoanDieuChinhCong -> 1500000" in captured.out

@@ -131,12 +131,6 @@ def read_portklar_xml(xml_path: Path) -> AutofillPayload:
     charges = local_charges_elem.findall("Charge") if local_charges_elem is not None else []
 
     invoice_no = _text(header, "InvoiceNo")
-    if invoice_no is None:
-        for charge in charges:
-            charge_invoice = _text(charge, "InvoiceNo")
-            if charge_invoice is not None:
-                invoice_no = charge_invoice
-                break
 
     local_charge_vnd = _optional_decimal(header, "LocalChargeVnd")
     if local_charge_vnd is None and charges:

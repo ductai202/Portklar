@@ -73,6 +73,14 @@ def main(argv: list[str] | None = None) -> int:
         f"filled={len(report.filled_fields)} | skipped={len(report.skipped_fields)} | "
         f"lines={report.line_count}"
     )
+    if isinstance(driver, DryRunDriver):
+        for action, target, value in driver.actions:
+            if action == "set_field":
+                print(f"  [action] set_field {target} -> {value}")
+            elif action == "connect":
+                print(f"  [action] connect {target}")
+            elif action == "trigger_f6":
+                print(f"  [action] trigger_f6 {target} -> {value}")
     if report.excel_imported:
         print(f"[portklar-autofill] F6 Excel import queued: {report.excel_path}")
 
