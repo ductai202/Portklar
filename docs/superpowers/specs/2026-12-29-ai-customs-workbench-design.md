@@ -1,7 +1,7 @@
 # AI Customs Workbench — Design Specification
 
 **Date:** 2026-12-29  
-**Status:** Draft (Pending Review & Approval)  
+**Status:** Approved (2026-12-29)  
 **Scope Size:** Project (Phase 1 MVP: AI Pre-declaration & Advisory Workbench, designed to expand into Phase 2 Full Customs/Signing)
 
 ---
@@ -52,13 +52,14 @@ Các công cụ hỗ trợ khai báo hải quan hiện tại (như ECUS5VNACCS v
 
 ## 3. Constraints
 
-- **Tech Stack (User Decided)**:
-  - Backend: **C# (.NET)** — kiến trúc **Modular Monolith**
-  - Frontend: **TypeScript** (Web App)
-  - Database: **PostgreSQL** (kèm extension `pgvector` cho Hybrid Search)
-  - Message Queue: **RabbitMQ**
-  - Cache / Realtime State: **Redis**
-  - AI / Document Worker: **Python** (giao tiếp bất đồng bộ với C# qua RabbitMQ)
+- **Tech Stack (Updated 2026-12-29 for $0 24/7 Cloud Hosting):**
+  - Backend API + Rules Engine + AI Orchestrator: **TypeScript on Cloudflare Workers (Hono)** — Modular Monolith
+  - Frontend: **TypeScript (React 19 + Vite 6)** on **Cloudflare Pages** (client-side safe `.zip`/`.rar` unpacking before upload)
+  - Database: **Neon.tech PostgreSQL 16 + `pgvector`** (`@neondatabase/serverless`)
+  - Object Storage: **Cloudflare R2** (Free 10GB, 0 egress)
+  - AI Provider (Default, swappable via `LLMProvider`): **Gemini 2.5 Flash** (native multimodal PDF extraction + Tier 1) + **Gemini 2.5 Pro** (Tier 2 Deep Search on confidence < 0.78) + `gemini-embedding-001`
+  - Local Eval Harness: **Python 3.12+** (4-tier CI/CLI evaluation)
+  - Local ECUS Autofill Helper (Task 11): **Python Windows UI Automation (`pywinauto`)** reading Portklar Open XML + triggering `F6` Excel import in ECUS5VNACCS
 - **Domain Standard**: Chuẩn biểu thuế XNK Việt Nam (AHTN 8 số), bảng mã loại hình XNK theo quy định Tổng cục Hải quan VN.
 - **Early Testing Budget**: Chi phí hạ tầng triển khai test sớm = \$0 (không tính chi phí gọi AI provider API).
 
@@ -162,10 +163,12 @@ Dựa theo phương pháp của **`HSCodeComp`** (phân cấp HS + luật GRI) v
 - **Bảo mật chứng từ giai đoạn Beta**: Cho phép gửi thẳng chứng từ gốc (PDF/ảnh/Excel) lên Cloud LLM/VLM API → Stage 1 nhẹ máy, chạy tốt trên hạ tầng 0đ CPU-only.
 - **Phân loại HS & Tra cứu bản chất hàng hóa**:
   - Tier 2 Deep Search hỗ trợ **tra cứu spec/catalog theo mã `P/N` + hãng SX** (như Agilent, Occhio, Kreon) để lấy chất liệu, công suất, điện áp, có đui/không đui trước khi sinh Tên hàng VNACCS & áp mã HS 8 số.
-- **Định dạng Xuất Excel import vào ECUS5VNACCS (đã có mẫu chuẩn)**:
-  - **Không cần tách 50 dòng/file** (ECUS tự tách khi truyền). Xuất 1 file Excel duy nhất đúng cột & number format chuẩn ECUS:
+- **Định dạng Xuất/Nhập (Chặng 1 MVP → Chặng 2 Độc lập)**:
+  - **Portklar Open XML (không mã hóa)**: Chuẩn XML mở của riêng Portklar chứa trọn bộ *Thông tin chung + Danh sách hàng + Phí local charge + Cảnh báo vướng mắc* để xuất/nhập lại toàn bộ tờ khai giữa các máy chạy Portklar.
+  - **Xuất Excel import vào ECUS5VNACCS (đã có mẫu chuẩn, không cần tách 50 dòng/file)**: Xuất 1 file Excel duy nhất đúng cột & number format chuẩn ECUS để bấm `F6` nạp vào ECUS trong Chặng 1:
     - **Nhập khẩu (25 cột `A..Y`)**: `STT`, `Mã hàng`, `Tên hàng (mô tả chi tiết)`, `Mã HS`, `Xuất xứ`, `Lượng`, `Đơn vị tính`, `Lượng 2`, `Đơn vị tính 2`, `Đơn giá hóa đơn`, `Trị giá hóa đơn`, `Đơn giá tính thuế`, `Trị giá tính thuế`, `Mã biểu thuế NK`, `TS NK(%)`, `Tiền thuế NK`, `Mã biếu thuế TTĐB`, `Thuế suất TTĐB(%)`, `Tiền thuế TTĐB`, `Mã biểu thuế môi trường`, `Thuế suất môi trường`, `Tiền thuế môi trường`, `Mã biểu thuế VAT`, `Thuế suất VAT(%)`, `Tiền thuế VAT`.
     - **Xuất khẩu (15 cột `A..O`)**: `STT`, `Mã hàng`, `Tên hàng (mô tả chi tiết)`, `Mã HS`, `Xuất xứ`, `Lượng`, `Đơn vị tính`, `Lượng 2`, `Đơn vị tính 2`, `Đơn giá hóa đơn`, `Trị giá hóa đơn`, `Trị giá tính thuế`, `TS XK(%)`, `Tiền thuế XK`, `Đơn giá tính thuế`.
+  - **Chặng 2 (Độc lập khỏi ECUS)**: Bổ sung ký số USB Token + sinh thông điệp EDI VNACCS chính thức của Tổng cục Hải quan (IDA/IDB/IDC, EDA/EDB/EDC) để truyền trực tiếp mà không phụ thuộc ECUS.
 - **Nạp Lịch sử (`tenant_memory`) & Seed Golden Dataset Eval**:
   - Parser đọc trực tiếp file Excel tờ khai thông quan xuất từ ECUS (`ToKhaiHQ7N_QDTQ_*.xlsx` / `ToKhaiHQ7X_QDTQ_*.xlsx`, chuẩn 2 sheet `TKN`/`TKX` + `HANG`).
   - Dùng 10 lô hàng thực tế (42 PDF ↔ 164 dòng hàng, đã ẩn danh) làm **Seed Golden Dataset v1** cho bộ Eval 4 tầng.
