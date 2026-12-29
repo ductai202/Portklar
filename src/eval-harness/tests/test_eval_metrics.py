@@ -97,6 +97,10 @@ def test_anonymize_redacts_phones_before_mst_and_preserves_branch_msts():
     assert mapping2["0101234567"] == "MST_01"
     assert mapping2["0101234567-001"] == "MST_02"
 
+    # HCMC MSTs starting with 030/031 must not be misclassified as 03x mobile phones
+    hcmc_redacted, _ = anonymize_text("HCMC Branch MST: 0301234567-001")
+    assert hcmc_redacted == "HCMC Branch MST: MST_01"
+
 
 def test_tier1_extraction_numeric_tolerance_and_discrepancies():
     gold = {
