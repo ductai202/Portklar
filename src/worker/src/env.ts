@@ -10,7 +10,10 @@ export interface TenantContext {
 export interface Env {
   DATABASE_URL: string;
   JWT_SECRET: string;
+  AI_PROVIDER?: 'gemini' | 'openai' | 'anthropic' | string;
   GEMINI_API_KEY?: string;
+  OPENAI_API_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
   R2_BUCKET?: R2Bucket;
   ENVIRONMENT?: string;
 }
