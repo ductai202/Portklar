@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { NeonQueryExecutor, type QueryExecutor } from './db/client';
 import type { AppVariables, Env } from './env';
 import { createAuthRoutes, createClientRoutes } from './modules/identity/routes';
+import { createMasterdataRoutes } from './modules/masterdata/routes';
 
 export interface AppDeps {
   db: QueryExecutor;
@@ -21,6 +22,7 @@ export function createApp(deps: AppDeps) {
 
   app.route('/api/auth', createAuthRoutes({ db: deps.db, jwtSecret: deps.jwtSecret }));
   app.route('/api/clients', createClientRoutes({ db: deps.db, jwtSecret: deps.jwtSecret }));
+  app.route('/api/masterdata', createMasterdataRoutes({ db: deps.db, jwtSecret: deps.jwtSecret }));
 
   return app;
 }
