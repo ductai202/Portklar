@@ -151,19 +151,30 @@ Dựa theo phương pháp của **`HSCodeComp`** (phân cấp HS + luật GRI) v
 
 ## 8. Decisions Made vs. Left to the Builder
 
-### Decided (Fixed in Design — including Builder Check Resolutions)
+### Decided (Fixed in Design — Confirmed with Real Customs Broker Data)
 - **Kiến trúc tổng thể**: C# (.NET) Modular Monolith + Python AI Worker qua RabbitMQ + PostgreSQL (`pgvector`) + Redis + TypeScript Web Frontend.
-- **Phạm vi nghiệp vụ MVP**:
-  - **Cả Nhập khẩu & Xuất khẩu** (IDA/EDA).
-  - **Cả loại hình Kinh doanh (`A11`, `A12`, `B11`) lẫn Gia công / SXXK (`E21`, `E31`)** — màn hình upload cho phép khai thêm bối cảnh hợp đồng/loại hình nếu chứng từ không ghi rõ.
-  - Chưa làm truyền trực tiếp VNACCS hay ký USB Token (để sang Phase 2).
-- **Bảo mật chứng từ giai đoạn Beta**: Cho phép gửi thẳng chứng từ gốc (PDF/ảnh/Excel) lên Cloud LLM/VLM API ở giai đoạn test sớm → giúp Stage 1 nhẹ máy, chạy tốt trên hạ tầng 0đ CPU-only không cần GPU local.
-- **Mô hình dữ liệu & Tenancy (Builder Call)**:
-  - Hỗ trợ phân cấp `Tenant (Đại lý/Doanh nghiệp)` → `Client (Doanh nghiệp ủy thác, optional)` ngay từ ngày đầu (`TenantId` + `ClientId` trong PostgreSQL và hard filter trên `pgvector`) để tránh refactor lớn khi đại lý khai thuê cho nhiều khách hàng.
-  - **Quy tắc ưu tiên (Precedence)**: Dữ liệu pháp lý dùng chung (`shared`: Biểu thuế AHTN hiện hành, PTPL mới) **luôn ghi đè** lịch sử cũ (`tenant_memory`). Nếu lịch sử tenant dùng mã HS đã hết hiệu lực hoặc lệch PTPL mới, hệ thống giữ lịch sử làm tham khảo nhưng gắn cảnh báo rõ ràng.
-- **Độ sâu kiểm tra chuyên ngành (Builder Call)**:
-  - Kết hợp 2 lớp: (1) Tra cứu cứng (deterministic) theo mã HS 8 số trong DB Chính sách mặt hàng, và (2) LLM trích xuất các thuộc tính điều kiện chính từ chứng từ (hàng mới/cũ, công suất, tiếp xúc thực phẩm, có C/O hay không) để thu hẹp/chú thích checklist thủ tục. Mọi trích dẫn pháp lý chỉ lấy từ DB đã kiểm duyệt, không sinh tự do.
-- **Dữ liệu nền (`shared`), File mẫu ECUS & Golden Dataset Eval**: Đang chờ người dùng xác nhận nguồn tài liệu sẵn có từ đối tác thực tế; nếu chưa có sẵn, kế hoạch triển khai sẽ có milestone khởi tạo từ nguồn công khai (Biểu thuế VN, PTPL công khai) và tập chứng từ mẫu, sau đó nạp bổ sung.
+- **Phạm vi nghiệp vụ MVP (đã tinh gọn theo phản hồi thực tế)**:
+  - **Cả Nhập khẩu & Xuất khẩu**, tập trung **100% vào loại hình Kinh doanh (`A11`, `A12`, `B11`)**. **Bỏ qua Gia công / SXXK (`E21`, `E31`) ở MVP** (nhà máy tự làm, đại lý ít gặp).
+  - Chưa làm truyền trực tiếp VNACCS hay ký USB Token (Phase 2).
+- **Xử lý đầu vào thực tế (từ 10 lô hàng thật)**:
+  - Hỗ trợ giải nén đệ quy **`.zip` chứa `.rar`** bên trong; hỗ trợ cả PDF text lẫn PDF scan nhiều trang (như `CO.pdf`).
+  - Phân loại chứng từ làm 3 nhóm: (1) Chứng từ hàng hóa (`Invoice`, `PKL`, `HBL`/`HAWB`, `Arrival Notice`, `CO`), (2) **Hóa đơn GTGT phí cước/local charge (`1C26TYY_*.pdf`) — trích xuất phí để phân bổ cộng vào `Trị giá tính thuế` / `Đơn giá tính thuế`**, (3) Chứng từ sau thông quan (`MV.pdf`, `ToKhaiHQ7*_QDTQ_*.xlsx`).
+- **Bảo mật chứng từ giai đoạn Beta**: Cho phép gửi thẳng chứng từ gốc (PDF/ảnh/Excel) lên Cloud LLM/VLM API → Stage 1 nhẹ máy, chạy tốt trên hạ tầng 0đ CPU-only.
+- **Phân loại HS & Tra cứu bản chất hàng hóa**:
+  - Tier 2 Deep Search hỗ trợ **tra cứu spec/catalog theo mã `P/N` + hãng SX** (như Agilent, Occhio, Kreon) để lấy chất liệu, công suất, điện áp, có đui/không đui trước khi sinh Tên hàng VNACCS & áp mã HS 8 số.
+- **Định dạng Xuất Excel import vào ECUS5VNACCS (đã có mẫu chuẩn)**:
+  - **Không cần tách 50 dòng/file** (ECUS tự tách khi truyền). Xuất 1 file Excel duy nhất đúng cột & number format chuẩn ECUS:
+    - **Nhập khẩu (25 cột `A..Y`)**: `STT`, `Mã hàng`, `Tên hàng (mô tả chi tiết)`, `Mã HS`, `Xuất xứ`, `Lượng`, `Đơn vị tính`, `Lượng 2`, `Đơn vị tính 2`, `Đơn giá hóa đơn`, `Trị giá hóa đơn`, `Đơn giá tính thuế`, `Trị giá tính thuế`, `Mã biểu thuế NK`, `TS NK(%)`, `Tiền thuế NK`, `Mã biếu thuế TTĐB`, `Thuế suất TTĐB(%)`, `Tiền thuế TTĐB`, `Mã biểu thuế môi trường`, `Thuế suất môi trường`, `Tiền thuế môi trường`, `Mã biểu thuế VAT`, `Thuế suất VAT(%)`, `Tiền thuế VAT`.
+    - **Xuất khẩu (15 cột `A..O`)**: `STT`, `Mã hàng`, `Tên hàng (mô tả chi tiết)`, `Mã HS`, `Xuất xứ`, `Lượng`, `Đơn vị tính`, `Lượng 2`, `Đơn vị tính 2`, `Đơn giá hóa đơn`, `Trị giá hóa đơn`, `Trị giá tính thuế`, `TS XK(%)`, `Tiền thuế XK`, `Đơn giá tính thuế`.
+- **Nạp Lịch sử (`tenant_memory`) & Seed Golden Dataset Eval**:
+  - Parser đọc trực tiếp file Excel tờ khai thông quan xuất từ ECUS (`ToKhaiHQ7N_QDTQ_*.xlsx` / `ToKhaiHQ7X_QDTQ_*.xlsx`, chuẩn 2 sheet `TKN`/`TKX` + `HANG`).
+  - Dùng 10 lô hàng thực tế (42 PDF ↔ 164 dòng hàng, đã ẩn danh) làm **Seed Golden Dataset v1** cho bộ Eval 4 tầng.
+- **Kho tri thức nền (`shared`) & Chính sách chuyên ngành**:
+  - Biểu thuế AHTN 8 số + thuế suất MFN/FTA nạp từ file Excel Biểu thuế (mang tính tham khảo, cập nhật định kỳ).
+  - Chính sách mặt hàng / KTCN nằm rải rác trong Thông tư/Nghị định → MVP xây kho quy tắc xác thực theo nhóm hàng thực tế của khách (đèn LED/thiết bị điện, thiết bị phân tích/đo lường, máy móc cũ QĐ 18/2019, nhãn hàng hóa NĐ 43/2017) kết hợp cảnh báo LLM gắn nhãn rõ *"Cần kiểm tra Thông tư/Nghị định"* để không bịa căn cứ.
+- **Mô hình Tenancy & Ưu tiên pháp lý**:
+  - Phân cấp `Tenant (Đại lý)` → `Client (Doanh nghiệp ủy thác)` ngay từ ngày đầu, hard filter trên PostgreSQL/`pgvector`.
+  - Dữ liệu pháp lý `shared` (AHTN mới / PTPL mới) luôn cảnh báo/ghi đè nếu xung đột với lịch sử cũ trong `tenant_memory`.
 - **Chiến lược Deploy test sớm**: Web App + Docker Compose (Cloudflare Tunnel cho Closed Beta / Free Cloud Managed Tiers cho Public Beta).
 
 ### Left to the Builder (Implementation Choices)
