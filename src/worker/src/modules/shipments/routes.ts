@@ -451,7 +451,24 @@ export function createShipmentRoutes(deps: ShipmentRoutesDeps) {
         return c.json({ error: 'Shipment not found' }, 404);
       }
 
-      const llm = deps.llm ?? createLLMProvider(c.env);
+      let llm = deps.llm;
+      if (!llm) {
+        let activeProviderOverride: string | undefined;
+        try {
+          const rows = await deps.db.query<{ value: string }>(
+            `SELECT value FROM shared.system_settings WHERE key = 'active_ai_provider' LIMIT 1`,
+          );
+          const v = rows[0]?.value?.trim().toLowerCase();
+          if (v === 'openai' || v === 'anthropic' || v === 'gemini') {
+            activeProviderOverride = v;
+          }
+        } catch {
+          // Fall back to env.AI_PROVIDER if system_settings is absent
+        }
+        llm = createLLMProvider(
+          activeProviderOverride ? { ...c.env, AI_PROVIDER: activeProviderOverride } : c.env,
+        );
+      }
       const summary = await analyzeShipment(
         { db: deps.db, storage, llm },
         tenant.tenantId,

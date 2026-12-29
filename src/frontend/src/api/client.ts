@@ -472,6 +472,128 @@ export class PortklarApiClient {
       body: formData,
     });
   }
+
+  public getAdminMe(): Promise<{ isSuperAdmin: boolean; email: string }> {
+    return this.requestJson<{ isSuperAdmin: boolean; email: string }>('/api/admin/me');
+  }
+
+  public getAdminOverview(): Promise<AdminOverview> {
+    return this.requestJson<AdminOverview>('/api/admin/overview');
+  }
+
+  public getAdminTenants(): Promise<{ tenants: AdminTenantRow[] }> {
+    return this.requestJson<{ tenants: AdminTenantRow[] }>('/api/admin/tenants');
+  }
+
+  public getAdminShipments(): Promise<{ shipments: AdminShipmentRow[] }> {
+    return this.requestJson<{ shipments: AdminShipmentRow[] }>('/api/admin/shipments');
+  }
+
+  public getAdminRules(): Promise<{ rules: AdminRuleRow[] }> {
+    return this.requestJson<{ rules: AdminRuleRow[] }>('/api/admin/rules');
+  }
+
+  public toggleAdminRule(id: string, active: boolean): Promise<{ rule: { id: string; active: boolean } }> {
+    return this.requestJson<{ rule: { id: string; active: boolean } }>(
+      `/api/admin/rules/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active }),
+      },
+    );
+  }
+
+  public getAdminAiProviders(): Promise<AdminAiProvidersState> {
+    return this.requestJson<AdminAiProvidersState>('/api/admin/ai-providers');
+  }
+
+  public switchAdminAiProvider(
+    provider: 'openai' | 'anthropic' | 'gemini',
+  ): Promise<{ activeProvider: string; source: 'db' | 'env' }> {
+    return this.requestJson<{ activeProvider: string; source: 'db' | 'env' }>(
+      '/api/admin/ai-provider',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider }),
+      },
+    );
+  }
+
+  public checkAdminAiProviders(): Promise<{ results: AdminProviderCheckResult[] }> {
+    return this.requestJson<{ results: AdminProviderCheckResult[] }>(
+      '/api/admin/ai-providers/check',
+      { method: 'POST' },
+    );
+  }
+}
+
+export interface AdminAiProvidersState {
+  activeProvider: 'openai' | 'anthropic' | 'gemini' | string;
+  source: 'db' | 'env';
+  configured: {
+    openai: boolean;
+    anthropic: boolean;
+    gemini: boolean;
+  };
+}
+
+export interface AdminProviderCheckResult {
+  provider: 'openai' | 'anthropic' | 'gemini';
+  configured: boolean;
+  status: 'ok' | 'limit_reached' | 'error' | 'not_configured';
+  httpStatus?: number;
+  latencyMs?: number;
+  message: string;
+}
+
+export interface AdminOverview {
+  tenants: number;
+  users: number;
+  clients: number;
+  shipments: number;
+  shipmentsByStatus: Record<string, number>;
+  lineItems: number;
+  warnings: number;
+  memoryEntries: number;
+  tariffs: number;
+  rules: number;
+}
+
+export interface AdminTenantRow {
+  id: string;
+  name: string;
+  taxCode: string | null;
+  createdAt: string;
+  userCount: number;
+  clientCount: number;
+  shipmentCount: number;
+}
+
+export interface AdminShipmentRow {
+  id: string;
+  referenceNo: string;
+  direction: string;
+  regimeCode: string | null;
+  status: string;
+  currency: string;
+  createdAt: string;
+  tenantName: string;
+  clientName: string;
+  lineCount: number;
+  warningCount: number;
+}
+
+export interface AdminRuleRow {
+  id: string;
+  hsPrefix: string;
+  ruleType: string;
+  authority: string | null;
+  legalBasis: string;
+  titleVi: string;
+  severity: string;
+  active: boolean;
 }
 
 export function triggerBrowserDownload(file: DownloadedFile): void {

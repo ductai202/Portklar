@@ -88,6 +88,12 @@ CREATE TABLE IF NOT EXISTS shared.compliance_rules (
 CREATE INDEX IF NOT EXISTS idx_shared_compliance_rules_hs_prefix
   ON shared.compliance_rules (hs_prefix);
 
+CREATE TABLE IF NOT EXISTS shared.system_settings (
+  key             TEXT PRIMARY KEY,
+  value           TEXT NOT NULL,
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- ============================================================================
 -- 3. Tenant Memory (Scoped RAG Knowledge with pgvector 768-dim embeddings)
 -- ============================================================================

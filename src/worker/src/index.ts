@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { NeonQueryExecutor, type QueryExecutor } from './db/client';
 import type { AppVariables, Env } from './env';
 import type { LLMProvider } from './modules/ai/providers/types';
+import { createAdminRoutes } from './modules/admin/routes';
 import { createExportRoutes } from './modules/export/routes';
 import { createAuthRoutes, createClientRoutes } from './modules/identity/routes';
 import { createMasterdataRoutes } from './modules/masterdata/routes';
@@ -15,6 +16,7 @@ export interface AppDeps {
   llm?: LLMProvider;
   jwtSecret?: string;
   corsOrigin?: string;
+  superAdminEmails?: string;
 }
 
 export function createApp(deps: AppDeps) {
@@ -50,6 +52,14 @@ export function createApp(deps: AppDeps) {
 
   app.route('/api/auth', createAuthRoutes({ db: deps.db, jwtSecret: deps.jwtSecret }));
   app.route('/api/clients', createClientRoutes({ db: deps.db, jwtSecret: deps.jwtSecret }));
+  app.route(
+    '/api/admin',
+    createAdminRoutes({
+      db: deps.db,
+      jwtSecret: deps.jwtSecret,
+      superAdminEmails: deps.superAdminEmails,
+    }),
+  );
   app.route('/api/masterdata', createMasterdataRoutes({ db: deps.db, jwtSecret: deps.jwtSecret }));
   app.route(
     '/api/shipments',
@@ -77,6 +87,7 @@ export default {
       storage,
       jwtSecret: env.JWT_SECRET,
       corsOrigin: env.CORS_ORIGIN,
+      superAdminEmails: env.SUPER_ADMIN_EMAILS,
     });
     return app.fetch(request, env, ctx);
   },

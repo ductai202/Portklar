@@ -17,6 +17,7 @@ export interface Env {
   R2_BUCKET?: R2Bucket;
   ENVIRONMENT?: string;
   CORS_ORIGIN?: string;
+  SUPER_ADMIN_EMAILS?: string;
 }
 
 export interface AppVariables {

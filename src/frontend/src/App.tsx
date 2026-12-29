@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { PortklarApiClient, type ClientItem } from './api/client';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { EvalDashboardPage } from './pages/EvalDashboardPage';
 import { KnowledgeMemoryPage } from './pages/KnowledgeMemoryPage';
 import { ReviewWorkspacePage } from './pages/ReviewWorkspacePage';
@@ -7,7 +8,7 @@ import { ShipmentsListPage } from './pages/ShipmentsListPage';
 import { UploadShipmentPage } from './pages/UploadShipmentPage';
 import { toFriendlyError } from './utils/friendlyErrors';
 
-type ScreenId = 'review' | 'shipments' | 'upload' | 'memory' | 'eval';
+type ScreenId = 'review' | 'shipments' | 'upload' | 'memory' | 'eval' | 'admin';
 
 const TOKEN_STORAGE_KEY = 'portklar_jwt_token';
 
@@ -34,6 +35,7 @@ export function App() {
   const [activeShipmentId, setActiveShipmentId] = useState<string | null>(null);
   const [clients, setClients] = useState<ClientItem[]>([]);
   const [selectedClientId, setSelectedClientId] = useState<string>('');
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
 
   // Auth form state
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -46,6 +48,7 @@ export function App() {
   useEffect(() => {
     if (!token) {
       setClients([]);
+      setIsSuperAdmin(false);
       return;
     }
     let cancelled = false;
@@ -60,6 +63,14 @@ export function App() {
       })
       .catch(() => {
         // Keep UI usable even if clients fail to load temporarily
+      });
+    api
+      .getAdminMe()
+      .then((res) => {
+        if (!cancelled) setIsSuperAdmin(Boolean(res.isSuperAdmin));
+      })
+      .catch(() => {
+        if (!cancelled) setIsSuperAdmin(false);
       });
     return () => {
       cancelled = true;
@@ -235,6 +246,16 @@ export function App() {
               <span>{item.label}</span>
             </button>
           ))}
+          {isSuperAdmin && (
+            <button
+              type="button"
+              className="nav-btn"
+              aria-current={activeScreen === 'admin' ? 'page' : undefined}
+              onClick={() => setActiveScreen('admin')}
+            >
+              <span>Quản trị hệ thống</span>
+            </button>
+          )}
         </nav>
 
         <div className="rail-footer">
@@ -283,6 +304,7 @@ export function App() {
           />
         )}
         {activeScreen === 'eval' && <EvalDashboardPage />}
+        {activeScreen === 'admin' && isSuperAdmin && <AdminDashboardPage api={api} />}
       </main>
     </div>
   );

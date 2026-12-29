@@ -11,7 +11,9 @@ bucket_name = "portklar-documents"
 [vars]
 ENVIRONMENT = "production"
 # Multi-provider AI switch: "gemini" | "openai" | "anthropic"
-AI_PROVIDER = "gemini"
+AI_PROVIDER = "openai"
+# Comma-separated emails allowed to access the platform Super Admin Console (/api/admin/*)
+SUPER_ADMIN_EMAILS = "ductainguyentran@gmail.com"
 # Optional comma-separated allowed origins for Cloudflare Pages frontend (defaults to "*")
 # CORS_ORIGIN = "https://portklar.pages.dev,http://localhost:5173"
 

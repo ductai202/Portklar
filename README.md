@@ -1,63 +1,64 @@
 # Portklar
 
-AI Customs Pre-declaration & Advisory Workbench for Vietnamese import/export operations (ECUS5 / VNACCS).
+**Portklar** là bàn phân tích nghiệp vụ tiền khai báo hải quan ứng dụng AI dành cho đại lý hải quan và doanh nghiệp xuất nhập khẩu tại Việt Nam (tối ưu cho **nhập/xuất kinh doanh `A11`, `A12`, `B11`** và xuất dữ liệu tương thích **ECUS5VNACCS**).
 
-## Problem
+- **Web App (Live):** https://portklar.pages.dev
+- **API Backend:** Cloudflare Workers (`src/worker/`)
 
-Existing customs tools focus on form entry and basic OCR, leaving declarants and customs brokers to manually solve the hardest part before filing in ECUS/VNACCS:
+## Tính năng nổi bật
 
-- Parsing heterogeneous document sets (scanned PDFs, multi-sheet Excel files, images, spec sheets, and `1C26TYY` VAT invoices) for Invoices, Packing Lists, Bills of Lading, and Certificates of Origin.
-- Determining **standard VNACCS commodity descriptions**, **8-digit Vietnam AHTN HS codes**, and **customs regimes** (Commercial `A11`/`A12`/`B11` and Processing/Manufacturing `E21`/`E31`).
-- Catching **cross-document discrepancies**, **local-charge CIF/FOB allocations**, and **specialized inspection / regulatory blocks** (e.g., KTCN LED lighting, QCVN, C/O form mismatches) before transmission.
+- **Tiếp nhận chứng từ đa định dạng & lọc nhiễu tự động**: Kéo thả nguyên bộ hồ sơ hoặc file `.zip` (giải nén an toàn ngay trên trình duyệt); tự phân nhóm chứng từ hàng hóa (`Invoice`, `Packing List`, `B/L`, `C/O`), hóa đơn phí địa phương/VAT (`1C26TYY`) và loại bỏ chứng từ sau thông quan.
+- **Đề xuất 3 quyết định khó nhất trước khi khai**:
+  1. **Tên hàng tiếng Việt chuẩn hải quan** (đầy đủ mô tả, model/ký hiệu, thông số kỹ thuật, tình trạng hàng).
+  2. **Top 3 mã HS 8 số (AHTN Việt Nam)** kèm độ tự tin, căn cứ và đối chiếu trực tiếp với biểu thuế.
+  3. **Mã loại hình XNK** (`A11`, `A12`, `B11`).
+- **Kiểm tra chéo & cảnh báo chuyên ngành tất định**: Tự kiểm tra trọng lượng, lệch tổng hóa đơn, phân bổ phí địa phương/VAT vào trị giá tính thuế, xác thực 100% mã HS8 tồn tại trong biểu thuế (chống AI bịa mã) và cảnh báo kiểm tra chuyên ngành (`QCVN 19`, `NĐ 43`, `QĐ 18`…).
+- **Xuất file linh hoạt**:
+  - **Excel nhập danh sách hàng ECUS5VNACCS** (chuẩn 25 cột Nhập `A..Y` / 15 cột Xuất `A..O`, không tách 50 dòng).
+  - **Portklar Open XML** (`<PortklarDeclaration version="1.0">`) — chuẩn mở không mã hóa để lưu trữ và trao đổi giữa các máy dùng Portklar.
+  - **Windows ECUS Autofill Helper** (`src/ecus-autofill/`) — hỗ trợ điền nhanh Tab *Thông tin chung* qua Windows UI Automation và gọi `F6` nạp Excel.
+- **Quản trị hệ thống (Super Admin Console)**: Tab **Quản trị hệ thống** bảo vệ theo danh sách email `SUPER_ADMIN_EMAILS`, theo dõi toàn bộ đại lý, khách hàng, lô hàng, cảnh báo và bật/tắt quy tắc chuyên ngành trực tiếp.
 
-## Architecture ($0/Month Free Cloud Stack)
+## Kiến trúc hệ thống ($0/tháng hạ tầng)
 
-- **API & AI Worker (`src/worker/`)**: TypeScript + Hono running on **Cloudflare Workers** (`workerd` with `nodejs_compat`). Handles multi-tenant JWT auth, shipment ingestion, deterministic Excel/AI document extraction, 2-tier HS classification (Tenant Memory + AHTN Hybrid RAG + LLM escalation), VNACCS rules & cross-document verification, and ECUS5 Excel / Portklar Open XML export.
-- **Database (`src/worker/src/db/schema.sql`)**: **Neon PostgreSQL** with `pgvector` (Shared AHTN/Policy KB + isolated `Tenant -> Client` historical memory).
-- **Object Storage**: **Cloudflare R2** (`portklar-documents` bucket) for uploaded commercial documents and VAT invoices.
-- **Multi-Provider AI**: Configurable via `AI_PROVIDER=gemini | openai | anthropic` (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`).
-- **Frontend (`src/frontend/`)**: React 19 + Vite 6 + TypeScript workbench deployed to **Cloudflare Pages**, featuring client-side ZIP unpacking (`fflate`) and a 5-screen human-in-the-loop review workspace.
-- **4-Tier Eval Harness (`src/eval-harness/`)**: Python `pytest` evaluation harness and anonymized Golden Dataset v1 measuring extraction accuracy, HS hierarchy recall@3, compliance warning recall, and description quality.
-- **Windows ECUS Autofill Helper (`docs/design/` & XML bridge)**: Exports **ECUS5 Import/Export `.xlsx`** (exact 25-column `A..Y` template) and **Portklar Open XML (`<PortklarDeclaration version="1.0">`)** for downstream ECUS / desktop autofill integration.
+| Thành phần | Công nghệ | Thư mục |
+|---|---|---|
+| **Web Frontend** | React 19 + Vite 6 + TypeScript (Cloudflare Pages) | `src/frontend/` |
+| **API & AI Orchestrator** | TypeScript + Hono (Cloudflare Workers) | `src/worker/` |
+| **Database & Vector Search** | Neon PostgreSQL 16 + `pgvector` (768 dims) | `src/worker/src/db/schema.sql` |
+| **Object Storage** | Cloudflare R2 (`portklar-documents`) | — |
+| **AI Providers** | OpenAI / Anthropic Claude / Google Gemini (`AI_PROVIDER`) | `src/worker/src/modules/ai/` |
+| **Eval Harness (4 tầng)** | Python `pytest` + bộ dữ liệu mẫu đã ẩn danh | `src/eval-harness/` |
+| **ECUS Autofill Helper** | Python Windows UI Automation (`pywinauto`) | `src/ecus-autofill/` |
 
-## Quickstart
-
-### 1. Install Dependencies
+## Chạy cục bộ & Kiểm thử
 
 ```bash
+# Cài đặt dependencies
 npm install
-```
 
-### 2. Run All Tests & Build
-
-```bash
-# Worker unit & integration tests (Vitest)
+# Chạy test & kiểm tra TypeScript backend
 npm --workspace src/worker test -- --run
+npm --workspace src/worker run typecheck
 
-# Frontend tests & production build
+# Chạy test & build frontend
 npm --workspace src/frontend test -- --run
 npm --workspace src/frontend run build
 
-# Python 4-tier eval harness tests
+# Chạy test Python eval harness & autofill helper
 pytest src/eval-harness/tests -v
+pytest src/ecus-autofill/tests -v
 
-# End-to-end smoke check (in-process, no external DB/API keys required)
+# Chạy kiểm tra luồng đầu-cuối (in-process, không cần API key)
 node scripts/smoke_e2e.mjs
 ```
 
-### 3. Local Development
+## Triển khai miễn phí (Cloudflare + Neon)
 
-```bash
-npm run dev:worker    # Starts Hono Worker via Wrangler
-npm run dev:frontend  # Starts React + Vite dev server
-```
+Xem hướng dẫn từng bước tại [docs/deploy/cloudflare-neon-free-guide.md](docs/deploy/cloudflare-neon-free-guide.md).
 
-### 4. Deploy for $0/month (Cloudflare + Neon)
+## Tài liệu
 
-Follow the step-by-step instructions in [Cloudflare + Neon Free Deployment Guide](docs/deploy/cloudflare-neon-free-guide.md).
-
-## Repository Contents
-
-- [Deployment Guide](docs/deploy/cloudflare-neon-free-guide.md) — Step-by-step $0/month deployment on Cloudflare Workers, R2, Pages, and Neon PostgreSQL.
-- [Design Specification](docs/superpowers/specs/2026-12-29-ai-customs-workbench-design.md) — System architecture, domain workflows, 4-tier Eval harness, and zero-infra-cost deployment strategy.
-- [Interactive UI Prototype](docs/design/index.html) — 5-screen interactive HTML/CSS/JS prototype.
+- [Hướng dẫn triển khai Cloudflare + Neon](docs/deploy/cloudflare-neon-free-guide.md)
+- [Đặc tả thiết kế hệ thống](docs/superpowers/specs/2026-12-29-ai-customs-workbench-design.md)
+- [Prototype giao diện 5 màn hình](docs/design/index.html)
