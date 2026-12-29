@@ -40,6 +40,17 @@ export interface UnpackArchiveOptions {
 const DEFAULT_MAX_DEPTH = 3;
 const DEFAULT_MAX_TOTAL_BYTES = 50_000_000;
 
+const utf8FatalDecoder = new TextDecoder('utf-8', { fatal: true });
+const latin1Decoder = new TextDecoder('iso-8859-1');
+
+function decodeZipFilename(encoded: Uint8Array): string {
+  try {
+    return utf8FatalDecoder.decode(encoded);
+  } catch {
+    return latin1Decoder.decode(encoded);
+  }
+}
+
 function isUnsafeEntryPath(entryPath: string): boolean {
   if (!entryPath || entryPath.includes('\0')) {
     return true;
@@ -131,8 +142,10 @@ function unpackRecursive(
   }
 
   let extracted: Record<string, Uint8Array>;
+  let plannedBytes = state.totalBytes;
   try {
     extracted = unzipSync(fileBytes, {
+      filenameDecoder: decodeZipFilename,
       filter(file) {
         if (isUnsafeEntryPath(file.name)) {
           throw new ArchiveSecurityError(
@@ -147,14 +160,17 @@ function unpackRecursive(
         }
 
         if (
+          !isZipFileName(extractBaseName(normalized)) &&
           typeof file.originalSize === 'number' &&
-          file.originalSize >= 0 &&
-          state.totalBytes + file.originalSize > state.maxTotalBytes
+          file.originalSize >= 0
         ) {
-          throw new ArchiveSecurityError(
-            'MAX_SIZE_EXCEEDED',
-            `Tổng dung lượng giải nén vượt giới hạn ${state.maxTotalBytes} byte`,
-          );
+          plannedBytes += file.originalSize;
+          if (plannedBytes > state.maxTotalBytes) {
+            throw new ArchiveSecurityError(
+              'MAX_SIZE_EXCEEDED',
+              `Tổng dung lượng giải nén vượt giới hạn ${state.maxTotalBytes} byte`,
+            );
+          }
         }
 
         return true;

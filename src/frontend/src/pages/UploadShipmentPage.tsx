@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import type { ClientItem, Direction, PortklarApiClient, RegimeCode } from '../api/client';
 import {
   ArchiveSecurityError,
@@ -9,6 +9,8 @@ import {
 interface UploadShipmentPageProps {
   api: PortklarApiClient;
   clients: ClientItem[];
+  selectedClientId?: string;
+  onClientCreated?: (client: ClientItem) => void;
   onShipmentReady: (shipmentId: string) => void;
 }
 
@@ -21,10 +23,16 @@ function formatBytes(bytes: number): string {
 export function UploadShipmentPage({
   api,
   clients,
+  selectedClientId,
+  onClientCreated,
   onShipmentReady,
 }: UploadShipmentPageProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [clientId, setClientId] = useState(clients[0]?.id ?? '');
+  const pollTimerRef = useRef<number | null>(null);
+  const [clientId, setClientId] = useState(selectedClientId || clients[0]?.id || '');
+  const [newClientName, setNewClientName] = useState('');
+  const [newClientTaxCode, setNewClientTaxCode] = useState('');
+  const [showCreateClient, setShowCreateClient] = useState(false);
   const [referenceNo, setReferenceNo] = useState('');
   const [direction, setDirection] = useState<Direction>('IMPORT');
   const [regimeCode, setRegimeCode] = useState<RegimeCode>('A11');
@@ -39,6 +47,46 @@ export function UploadShipmentPage({
   const [notice, setNotice] = useState<string | null>(null);
 
   const [xmlText, setXmlText] = useState('');
+
+  useEffect(() => {
+    if (selectedClientId) {
+      setClientId(selectedClientId);
+    } else if (!clientId && clients[0]?.id) {
+      setClientId(clients[0].id);
+    }
+  }, [selectedClientId, clients]);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimerRef.current !== null) {
+        window.clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  async function handleQuickCreateClient(e: FormEvent) {
+    e.preventDefault();
+    if (!newClientName.trim() || !newClientTaxCode.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { client } = await api.createClient({
+        name: newClientName.trim(),
+        taxCode: newClientTaxCode.trim(),
+      });
+      onClientCreated?.(client);
+      setClientId(client.id);
+      setNewClientName('');
+      setNewClientTaxCode('');
+      setShowCreateClient(false);
+      setNotice(`Đã tạo khách hàng mới: ${client.name} (${client.taxCode}).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Tạo khách hàng thất bại.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function ingestFileList(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
@@ -118,9 +166,22 @@ export function UploadShipmentPage({
       await api.uploadDocuments(shipment.id, queuedFiles);
 
       setProgress({ percent: 65, message: 'Đang chạy AI phân tích & áp mã HS...' });
+      pollTimerRef.current = window.setInterval(() => {
+        void api
+          .getShipmentStatus(shipment.id)
+          .then((statusRes) => {
+            setProgress({
+              percent: statusRes.percent || 65,
+              message: statusRes.message || 'Đang phân tích chứng từ...',
+            });
+          })
+          .catch(() => {
+            // Transient polling errors do not abort the active analysis call
+          });
+      }, 1500);
+
       await api.analyzeShipment(shipment.id);
 
-      // Poll status once to reflect final server stage
       const st = await api.getShipmentStatus(shipment.id);
       setProgress({ percent: st.percent || 100, message: st.message });
       onShipmentReady(shipment.id);
@@ -128,6 +189,10 @@ export function UploadShipmentPage({
       setError(err instanceof Error ? err.message : 'Xử lý lô hàng thất bại.');
       setProgress(null);
     } finally {
+      if (pollTimerRef.current !== null) {
+        window.clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
       setBusy(false);
     }
   }
@@ -182,8 +247,48 @@ export function UploadShipmentPage({
         <div className="panel">
           <div className="panel-head">
             <h2>1. Thông tin lô hàng</h2>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowCreateClient((prev) => !prev)}
+            >
+              {showCreateClient ? 'Đóng' : '+ Tạo khách hàng'}
+            </button>
           </div>
           <div className="panel-body">
+            {showCreateClient && (
+              <form
+                onSubmit={handleQuickCreateClient}
+                className="filter-bar"
+                style={{
+                  padding: 12,
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-hairline)',
+                  borderRadius: 'var(--radius-sm)',
+                  marginBottom: 14,
+                }}
+              >
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Tên doanh nghiệp"
+                  required
+                  value={newClientName}
+                  onChange={(e) => setNewClientName(e.target.value)}
+                />
+                <input
+                  type="text"
+                  className="input mono"
+                  placeholder="Mã số thuế (MST)"
+                  required
+                  value={newClientTaxCode}
+                  onChange={(e) => setNewClientTaxCode(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+                  Lưu khách hàng
+                </button>
+              </form>
+            )}
             <div className="field-grid">
               <div className="field-row">
                 <label htmlFor="upload-client">Khách hàng</label>

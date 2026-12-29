@@ -97,6 +97,11 @@ export function App() {
     setActiveShipmentId(null);
   }
 
+  function handleClientCreated(client: ClientItem) {
+    setClients((prev) => [client, ...prev]);
+    setSelectedClientId(client.id);
+  }
+
   function openShipmentReview(shipmentId: string) {
     setActiveShipmentId(shipmentId);
     setActiveScreen('review');
@@ -201,7 +206,7 @@ export function App() {
             value={selectedClientId}
             onChange={(e) => setSelectedClientId(e.target.value)}
           >
-            {clients.length === 0 && <option value="">Tất cả khách hàng</option>}
+            <option value="">Tất cả khách hàng</option>
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -248,6 +253,7 @@ export function App() {
         {activeScreen === 'shipments' && (
           <ShipmentsListPage
             api={api}
+            selectedClientId={selectedClientId}
             onSelectShipment={openShipmentReview}
             onGoToUpload={() => setActiveScreen('upload')}
           />
@@ -256,10 +262,18 @@ export function App() {
           <UploadShipmentPage
             api={api}
             clients={clients}
+            selectedClientId={selectedClientId}
+            onClientCreated={handleClientCreated}
             onShipmentReady={openShipmentReview}
           />
         )}
-        {activeScreen === 'memory' && <KnowledgeMemoryPage api={api} clients={clients} />}
+        {activeScreen === 'memory' && (
+          <KnowledgeMemoryPage
+            api={api}
+            clients={clients}
+            selectedClientId={selectedClientId}
+          />
+        )}
         {activeScreen === 'eval' && <EvalDashboardPage />}
       </main>
     </div>

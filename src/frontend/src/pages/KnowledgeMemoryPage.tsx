@@ -9,9 +9,14 @@ import type {
 interface KnowledgeMemoryPageProps {
   api: PortklarApiClient;
   clients: ClientItem[];
+  selectedClientId?: string;
 }
 
-export function KnowledgeMemoryPage({ api, clients }: KnowledgeMemoryPageProps) {
+export function KnowledgeMemoryPage({
+  api,
+  clients,
+  selectedClientId,
+}: KnowledgeMemoryPageProps) {
   const [hsQuery, setHsQuery] = useState('94054290');
   const [tariffResult, setTariffResult] = useState<TariffLookupResponse | null>(null);
   const [tariffError, setTariffError] = useState<string | null>(null);
@@ -20,8 +25,14 @@ export function KnowledgeMemoryPage({ api, clients }: KnowledgeMemoryPageProps) 
   const [memoryItems, setMemoryItems] = useState<MemoryEntry[]>([]);
   const [memoryError, setMemoryError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
-  const [importClientId, setImportClientId] = useState(clients[0]?.id ?? '');
+  const [importClientId, setImportClientId] = useState(selectedClientId || clients[0]?.id || '');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (selectedClientId) {
+      setImportClientId(selectedClientId);
+    }
+  }, [selectedClientId]);
 
   async function loadMemory(q?: string) {
     setMemoryError(null);
@@ -57,7 +68,7 @@ export function KnowledgeMemoryPage({ api, clients }: KnowledgeMemoryPageProps) 
     try {
       const res = await api.importEcusMemory(file, importClientId || undefined);
       setImportNotice(
-        `Đã nhập lịch sử QĐT ECUS thành công (${res.inserted ?? 0} dòng mới, bỏ qua ${res.skipped ?? 0}).`,
+        `Đã nhập ${res.imported} dòng lịch sử QĐT ECUS (${res.direction}, tờ khai ${res.declarationNo}).`,
       );
       await loadMemory(memoryQuery);
     } catch (err) {

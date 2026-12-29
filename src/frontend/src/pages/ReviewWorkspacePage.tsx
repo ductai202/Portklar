@@ -22,7 +22,7 @@ function formatNumber(value: number): string {
 }
 
 function getLineCandidates(line: ShipmentLineItem): HsCandidate[] {
-  const raw = line.metadata?.candidates ?? line.metadata?.top3;
+  const raw = line.metadata?.top3Hs ?? line.metadata?.candidates ?? line.metadata?.top3;
   if (Array.isArray(raw) && raw.length > 0) {
     return raw.slice(0, 3);
   }
@@ -472,10 +472,10 @@ export function ReviewWorkspacePage({
                 </thead>
                 <tbody>
                   {localCharges.map((ch, idx) => (
-                    <tr key={`${ch.chargeType}-${idx}`}>
-                      <td className="mono">{ch.chargeType}</td>
+                    <tr key={`${ch.chargeType ?? ch.description ?? 'charge'}-${idx}`}>
+                      <td className="mono">{ch.description ?? ch.chargeType ?? '—'}</td>
                       <td>{ch.allocationMethod ?? 'VALUE'}</td>
-                      <td>{ch.includedInCustomsValue ? 'Có' : 'Không'}</td>
+                      <td>{ch.includedInCustomsValue !== false ? 'Có' : 'Không'}</td>
                       <td className="num">{formatVnd(ch.amountVnd)}</td>
                     </tr>
                   ))}
@@ -606,7 +606,7 @@ export function ReviewWorkspacePage({
                               )}
                             </div>
                             <div className="candidate-desc">
-                              {cand.label ?? cand.descriptionVi ?? 'Ứng viên phân loại HS'}
+                              {cand.label ?? cand.descriptionVi ?? cand.reason ?? 'Ứng viên phân loại HS'}
                             </div>
                             <div className="candidate-meta">
                               MFN {cand.mfnRate ?? '—'}% · VAT {cand.vatRate ?? '—'}%

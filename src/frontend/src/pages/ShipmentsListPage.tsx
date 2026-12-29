@@ -3,6 +3,7 @@ import type { PortklarApiClient, Shipment } from '../api/client';
 
 interface ShipmentsListPageProps {
   api: PortklarApiClient;
+  selectedClientId?: string;
   onSelectShipment: (shipmentId: string) => void;
   onGoToUpload: () => void;
 }
@@ -29,6 +30,7 @@ function statusLabel(status: Shipment['status']): {
 
 export function ShipmentsListPage({
   api,
+  selectedClientId,
   onSelectShipment,
   onGoToUpload,
 }: ShipmentsListPageProps) {
@@ -64,6 +66,7 @@ export function ShipmentsListPage({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((item) => {
+      if (selectedClientId && item.clientId !== selectedClientId) return false;
       if (dirFilter !== 'ALL' && item.direction !== dirFilter) return false;
       if (statusFilter !== 'ALL' && item.status !== statusFilter) return false;
       if (q) {
@@ -72,7 +75,7 @@ export function ShipmentsListPage({
       }
       return true;
     });
-  }, [items, search, dirFilter, statusFilter]);
+  }, [items, selectedClientId, search, dirFilter, statusFilter]);
 
   const readyCount = filtered.filter((s) => s.status === 'READY_FOR_REVIEW').length;
   const approvedCount = filtered.filter(

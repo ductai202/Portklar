@@ -35,8 +35,11 @@ export interface ClientItem {
 }
 
 export interface LocalChargeItem {
-  chargeType: string;
+  description?: string;
+  chargeType?: string;
+  invoiceNo?: string;
   amountVnd: number;
+  vatVnd?: number;
   allocationMethod?: string;
   includedInCustomsValue?: boolean;
 }
@@ -84,6 +87,7 @@ export interface HsCandidate {
   hs8: string;
   label?: string;
   descriptionVi?: string;
+  reason?: string;
   confidence?: number;
   mfnRate?: number | null;
   vatRate?: number | null;
@@ -113,6 +117,7 @@ export interface ShipmentLineItem {
   confidence: number | null;
   rationale: string | null;
   metadata: Record<string, unknown> & {
+    top3Hs?: HsCandidate[];
     candidates?: HsCandidate[];
     top3?: HsCandidate[];
   };
@@ -220,9 +225,9 @@ export interface MemoryEntry {
 }
 
 export interface EcusImportResponse {
-  inserted?: number;
-  skipped?: number;
-  totalRows?: number;
+  imported: number;
+  direction: Direction;
+  declarationNo: string;
 }
 
 export interface DownloadedFile {

@@ -89,6 +89,21 @@ describe('unpackArchiveSafe', () => {
     expect(invoice?.path).toContain('Hồ sơ lô hàng/Bộ chứng từ.zip');
   });
 
+  it('rejects multi-entry zip whose combined uncompressed size exceeds maxTotalBytes before decompression', async () => {
+    const multiEntryZip = makeZip({
+      'part1.bin': new Uint8Array(1200),
+      'part2.bin': new Uint8Array(1200),
+      'part3.bin': new Uint8Array(1200),
+    });
+
+    await expect(
+      unpackArchiveSafe(multiEntryZip, 'multi-bomb.zip', { maxTotalBytes: 3000 }),
+    ).rejects.toMatchObject({
+      name: 'ArchiveSecurityError',
+      code: 'MAX_SIZE_EXCEEDED',
+    });
+  });
+
   it('rejects corrupt/invalid archive bytes with ArchiveSecurityError("INVALID_ARCHIVE")', async () => {
     const garbage = strToU8('this is not a zip archive');
     await expect(unpackArchiveSafe(garbage, 'broken.zip')).rejects.toMatchObject({

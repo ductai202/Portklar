@@ -71,27 +71,21 @@ const MOCK_DETAIL: ShipmentDetailResponse = {
       confidence: 0.88,
       rationale: 'Đèn chiếu sáng dùng nguồn LED gắn cố định ngoài trời.',
       metadata: {
-        candidates: [
+        top3Hs: [
           {
             hs8: '94054290',
-            label: 'Đèn và bộ đèn điện khác chỉ dùng nguồn LED',
+            reason: 'Đèn và bộ đèn điện khác chỉ dùng nguồn LED',
             confidence: 0.88,
-            mfnRate: 10,
-            vatRate: 8,
           },
           {
             hs8: '94054990',
-            label: 'Đèn và bộ đèn điện loại khác',
+            reason: 'Đèn và bộ đèn điện loại khác',
             confidence: 0.62,
-            mfnRate: 15,
-            vatRate: 10,
           },
           {
             hs8: '85395290',
-            label: 'Bóng đèn đi-ốt phát quang (LED)',
+            reason: 'Bóng đèn đi-ốt phát quang (LED)',
             confidence: 0.41,
-            mfnRate: 0,
-            vatRate: 8,
           },
         ],
       },
