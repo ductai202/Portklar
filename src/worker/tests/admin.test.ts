@@ -104,6 +104,13 @@ describe('Super Admin Console (/api/admin/*)', () => {
       headers: { Authorization: `Bearer ${token}` },
     });
     expect(overview.status).toBe(403);
+
+    const bypassAttempt = await app.request('/api/admin/rules/me', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ active: false }),
+    });
+    expect(bypassAttempt.status).toBe(403);
   });
 
   it('allows super admin to inspect overview, tenants, shipments, rules, and toggle rules', async () => {

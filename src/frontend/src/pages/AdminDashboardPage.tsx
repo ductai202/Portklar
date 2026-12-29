@@ -196,7 +196,7 @@ export function AdminDashboardPage({ api }: AdminDashboardPageProps) {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        disabled={isActive || !aiState?.configured[p] || switchingAi === p}
+                        disabled={isActive || !aiState?.configured[p] || switchingAi !== null}
                         onClick={() => void handleSwitchAi(p)}
                       >
                         {isActive

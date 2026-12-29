@@ -51,6 +51,7 @@ async function pingProvider(
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
           model: 'gpt-4.1-mini',
           messages: [{ role: 'user', content: 'Respond with JSON: {"ok":true}' }],
@@ -64,7 +65,14 @@ async function pingProvider(
       }
       const body = await res.text();
       const status = res.status === 429 || /limit|quota/i.test(body) ? 'limit_reached' : 'error';
-      return { provider, configured: true, status, httpStatus: res.status, latencyMs, message: body.slice(0, 160) };
+      return {
+        provider,
+        configured: true,
+        status,
+        httpStatus: res.status,
+        latencyMs,
+        message: status === 'limit_reached' ? 'Đã chạm giới hạn / hết quota' : `OpenAI trả HTTP ${res.status}`,
+      };
     }
 
     if (provider === 'anthropic') {
@@ -79,6 +87,7 @@ async function pingProvider(
           'x-api-key': key,
           'anthropic-version': '2023-06-01',
         },
+        signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
           model: 'claude-haiku-4-5-20251001',
           max_tokens: 10,
@@ -91,7 +100,14 @@ async function pingProvider(
       }
       const body = await res.text();
       const status = res.status === 429 || /limit|quota/i.test(body) ? 'limit_reached' : 'error';
-      return { provider, configured: true, status, httpStatus: res.status, latencyMs, message: body.slice(0, 160) };
+      return {
+        provider,
+        configured: true,
+        status,
+        httpStatus: res.status,
+        latencyMs,
+        message: status === 'limit_reached' ? 'Đã chạm giới hạn / hết quota' : `Anthropic trả HTTP ${res.status}`,
+      };
     }
 
     const key = env?.GEMINI_API_KEY;
@@ -99,10 +115,11 @@ async function pingProvider(
       return { provider, configured: false, status: 'not_configured', message: 'Chưa cấu hình GEMINI_API_KEY' };
     }
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        signal: AbortSignal.timeout(10_000),
         body: JSON.stringify({
           contents: [{ parts: [{ text: 'ok' }] }],
           generationConfig: { maxOutputTokens: 5 },
@@ -115,14 +132,21 @@ async function pingProvider(
     }
     const body = await res.text();
     const status = res.status === 429 || /limit|quota/i.test(body) ? 'limit_reached' : 'error';
-    return { provider, configured: true, status, httpStatus: res.status, latencyMs, message: body.slice(0, 160) };
-  } catch (err) {
+    return {
+      provider,
+      configured: true,
+      status,
+      httpStatus: res.status,
+      latencyMs,
+      message: status === 'limit_reached' ? 'Đã chạm giới hạn / hết quota' : `Gemini trả HTTP ${res.status}`,
+    };
+  } catch {
     return {
       provider,
       configured: true,
       status: 'error',
       latencyMs: Date.now() - start,
-      message: err instanceof Error ? err.message : 'Lỗi kết nối',
+      message: 'Lỗi kết nối hoặc hết thời gian chờ (timeout)',
     };
   }
 }
@@ -137,6 +161,7 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
     return allow.has(email.trim().toLowerCase());
   };
 
+  // Register /me BEFORE the super-admin guard (no endsWith bypass on PATCH /rules/me!)
   app.get('/me', (c) => {
     const tenant = c.get('tenant');
     return c.json({
@@ -146,9 +171,6 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
   });
 
   app.use('*', async (c, next) => {
-    if (c.req.path.endsWith('/me')) {
-      return next();
-    }
     const tenant = c.get('tenant');
     if (!isSuperAdmin(tenant.email, c.env?.SUPER_ADMIN_EMAILS)) {
       return c.json({ error: 'Forbidden: super admin access required' }, 403);
@@ -293,33 +315,41 @@ export function createAdminRoutes(deps: AdminRoutesDeps) {
   });
 
   app.get('/ai-providers', async (c) => {
+    let dbVal: string | undefined;
     try {
       const rows = await deps.db.query<{ value: string }>(
         `SELECT value FROM shared.system_settings WHERE key = 'active_ai_provider' LIMIT 1`,
       );
-      const dbVal = rows[0]?.value?.trim().toLowerCase();
-      const envVal = (c.env?.AI_PROVIDER ?? 'gemini').trim().toLowerCase();
-      const activeProvider =
-        dbVal === 'openai' || dbVal === 'anthropic' || dbVal === 'gemini' ? dbVal : envVal;
-      return c.json({
-        activeProvider,
-        source: dbVal ? 'db' : 'env',
-        configured: {
-          openai: Boolean(c.env?.OPENAI_API_KEY),
-          anthropic: Boolean(c.env?.ANTHROPIC_API_KEY),
-          gemini: Boolean(c.env?.GEMINI_API_KEY),
-        },
-      });
-    } catch (err) {
-      console.error('Admin ai-providers failed:', err);
-      return c.json({ error: 'Internal server error' }, 500);
+      dbVal = rows[0]?.value?.trim().toLowerCase();
+    } catch {
+      // Fall back to env.AI_PROVIDER if system_settings table is not yet migrated
     }
+    const envVal = (c.env?.AI_PROVIDER ?? 'gemini').trim().toLowerCase();
+    const isValidDbVal = dbVal === 'openai' || dbVal === 'anthropic' || dbVal === 'gemini';
+    return c.json({
+      activeProvider: isValidDbVal ? dbVal : envVal,
+      source: isValidDbVal ? 'db' : 'env',
+      configured: {
+        openai: Boolean(c.env?.OPENAI_API_KEY),
+        anthropic: Boolean(c.env?.ANTHROPIC_API_KEY),
+        gemini: Boolean(c.env?.GEMINI_API_KEY),
+      },
+    });
   });
 
   app.patch('/ai-provider', async (c) => {
     const parsed = switchProviderSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {
       return c.json({ error: 'Invalid provider' }, 400);
+    }
+    const keyPresent =
+      parsed.data.provider === 'openai'
+        ? Boolean(c.env?.OPENAI_API_KEY)
+        : parsed.data.provider === 'anthropic'
+          ? Boolean(c.env?.ANTHROPIC_API_KEY)
+          : Boolean(c.env?.GEMINI_API_KEY);
+    if (!keyPresent) {
+      return c.json({ error: `Provider ${parsed.data.provider} is not configured` }, 400);
     }
     try {
       await deps.db.query(

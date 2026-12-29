@@ -459,15 +459,22 @@ export function createShipmentRoutes(deps: ShipmentRoutesDeps) {
             `SELECT value FROM shared.system_settings WHERE key = 'active_ai_provider' LIMIT 1`,
           );
           const v = rows[0]?.value?.trim().toLowerCase();
-          if (v === 'openai' || v === 'anthropic' || v === 'gemini') {
+          const hasKey =
+            (v === 'openai' && Boolean(c.env?.OPENAI_API_KEY)) ||
+            (v === 'anthropic' && Boolean(c.env?.ANTHROPIC_API_KEY)) ||
+            (v === 'gemini' && Boolean(c.env?.GEMINI_API_KEY));
+          if (hasKey) {
             activeProviderOverride = v;
           }
         } catch {
           // Fall back to env.AI_PROVIDER if system_settings is absent
         }
-        llm = createLLMProvider(
-          activeProviderOverride ? { ...c.env, AI_PROVIDER: activeProviderOverride } : c.env,
-        );
+        llm = createLLMProvider({
+          AI_PROVIDER: activeProviderOverride ?? c.env?.AI_PROVIDER,
+          GEMINI_API_KEY: c.env?.GEMINI_API_KEY,
+          OPENAI_API_KEY: c.env?.OPENAI_API_KEY,
+          ANTHROPIC_API_KEY: c.env?.ANTHROPIC_API_KEY,
+        });
       }
       const summary = await analyzeShipment(
         { db: deps.db, storage, llm },

@@ -5,8 +5,9 @@ export interface DocumentClassification {
   docType: DocType;
 }
 
-const E_INVOICE_1C_PATTERN = /(?:^|[\s._-])1c2\d[a-z]{3}(?:[\s._-]|$)/i;
-const LOCAL_CHARGE_KEYWORD_PATTERN = /(?:^|[\s._-])(?:vat|cuoc|local[\s._-]?charge)(?:[\s._-]|$)/i;
+const E_INVOICE_1C_PATTERN = /(?:^|[\s._-])1c2\d[a-z]{3}(?=$|[\s._-]|\d)/i;
+const E_INVOICE_6C_EXPORT_PATTERN = /(?:^|[\s._-])6c2\d[a-z]{3}(?=$|[\s._-]|\d)/i;
+const LOCAL_CHARGE_KEYWORD_PATTERN = /(?:^|[\s._-])(?:vat|cuoc|local[\s._-]?charges?)(?:[\s._-]|$)/i;
 const POST_CLEARANCE_PATTERNS = [
   /^mv\.pdf$/i,
   /^mv[\s._-].*\.pdf$/i,
@@ -14,6 +15,7 @@ const POST_CLEARANCE_PATTERNS = [
   /(?:^|[\s._-])qdtq(?:[\s._-]|$)/i,
   /thong[\s._-]?quan/i,
   /ma[\s._-]?vach/i,
+  E_INVOICE_6C_EXPORT_PATTERN,
 ];
 
 function getBaseName(fileName: string): string {
@@ -49,7 +51,15 @@ export function classifyDocument(fileName: string): DocumentClassification {
   const stem = stripExtension(baseName);
   const lowerStem = stem.toLowerCase();
 
-  // 1. Vietnam e-invoice VAT / local charge patterns
+  // 1. Post-clearance / export VAT noise first (so VAT_6C26NYY_*.pdf never gets misclassified as local charge)
+  if (POST_CLEARANCE_PATTERNS.some((pattern) => pattern.test(baseName) || pattern.test(lowerStem))) {
+    return {
+      docGroup: 'POST_CLEARANCE_NOISE',
+      docType: 'PostClearance',
+    };
+  }
+
+  // 2. Vietnam e-invoice VAT / local charge patterns (1C26TYY_*.pdf)
   if (
     E_INVOICE_1C_PATTERN.test(lowerStem) ||
     (isPdf(baseName) && LOCAL_CHARGE_KEYWORD_PATTERN.test(lowerStem))
@@ -57,14 +67,6 @@ export function classifyDocument(fileName: string): DocumentClassification {
     return {
       docGroup: 'LOCAL_CHARGE_VAT',
       docType: 'VatInvoice1C',
-    };
-  }
-
-  // 2. Post-clearance noise (MV.pdf, ToKhaiHQ7*_QDTQ_*, QDTQ, thong_quan, ma_vach)
-  if (POST_CLEARANCE_PATTERNS.some((pattern) => pattern.test(baseName) || pattern.test(lowerStem))) {
-    return {
-      docGroup: 'POST_CLEARANCE_NOISE',
-      docType: 'PostClearance',
     };
   }
 

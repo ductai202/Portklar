@@ -234,6 +234,38 @@ async function tryParseExcelCargoDoc(
   };
 }
 
+function parseVndAmount(value: unknown): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : 0;
+  }
+  if (typeof value === 'string') {
+    const cleaned = value.replace(/[^\d.,]/g, '').trim();
+    if (!cleaned) return 0;
+    // Vietnamese dot-thousands with optional comma decimals: "2.540.000" or "2.540.000,00"
+    if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(cleaned)) {
+      const num = Number(cleaned.replace(/\./g, '').replace(',', '.'));
+      return Number.isFinite(num) && num >= 0 ? num : 0;
+    }
+    // US/English comma-thousands with optional dot decimals: "2,540,000" or "2,540,000.00"
+    if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(cleaned)) {
+      const num = Number(cleaned.replace(/,/g, ''));
+      return Number.isFinite(num) && num >= 0 ? num : 0;
+    }
+    // Plain comma decimal: "2540000,50"
+    if (/^\d+,\d{1,2}$/.test(cleaned)) {
+      const num = Number(cleaned.replace(',', '.'));
+      return Number.isFinite(num) && num >= 0 ? num : 0;
+    }
+    // Plain integer or dot decimal: "2540000" or "2540000.50"
+    if (/^\d+(?:\.\d+)?$/.test(cleaned)) {
+      const num = Number(cleaned);
+      return Number.isFinite(num) && num >= 0 ? num : 0;
+    }
+    return 0;
+  }
+  return 0;
+}
+
 function mergeHeader(target: ExtractedHeader, incoming?: ExtractedHeader): void {
   if (!incoming) return;
   const keys = Object.keys(incoming) as Array<keyof ExtractedHeader>;
@@ -259,7 +291,14 @@ export async function extractShipmentDocuments(
   const localCharges: LocalChargeItem[] = [];
   const skippedFiles: string[] = [];
 
-  for (const doc of docs) {
+  // Process Invoices before Packing Lists so Invoice prices always take precedence
+  const orderedDocs = [...docs].sort((a, b) => {
+    const rank = (d: StoredDocInput) =>
+      d.docType === 'Invoice' ? 0 : d.docType === 'PackingList' ? 2 : 1;
+    return rank(a) - rank(b);
+  });
+
+  for (const doc of orderedDocs) {
     if (doc.docGroup === 'POST_CLEARANCE_NOISE') {
       skippedFiles.push(doc.fileName);
       continue;
@@ -274,28 +313,32 @@ export async function extractShipmentDocuments(
       const mimeType = doc.contentType ?? inferMimeType(doc.fileName);
       const result = await llm.generateJson<LlmLocalChargeResult>({
         systemInstruction:
-          'You are a Vietnamese customs accounting extractor. Extract VAT local charge line items in VND from the attached document.',
-        prompt: `Extract LOCAL_CHARGE_VAT items from ${doc.fileName} (docType: ${doc.docType}). Return JSON: { "items": [{ "invoiceNo": string, "description": string, "amountVnd": number, "vatVnd": number }] }.`,
+          'You are a Vietnamese customs accounting extractor. Extract VAT local charge line items (THC, D/O, CIC, handling, delivery, freight, storage) in VND from Vietnamese e-invoices (Hóa đơn GTGT điện tử, e.g. 1C26TYY). IMPORTANT: Vietnamese numbers often use dots as thousand separators (e.g. "2.540.000" means 2540000 VND, NOT 2.54). Return plain JSON numbers without thousand separators. If individual fee lines are hard to split, return a single item using "Cộng tiền hàng" (amountVnd) and "Tiền thuế GTGT" (vatVnd), or "Tổng cộng tiền thanh toán" if subtotal is absent. Never return empty items or 0 when VND amounts appear on the invoice.',
+        prompt: `Extract LOCAL_CHARGE_VAT fee items in VND from ${doc.fileName} (docType: ${doc.docType}). Read both line table ("Tên hàng hóa, dịch vụ", "Thành tiền") and summary totals ("Cộng tiền hàng", "Tiền thuế GTGT", "Tổng cộng tiền thanh toán"). Return JSON: { "items": [{ "invoiceNo": string, "description": string, "amountVnd": number, "vatVnd": number }] }.`,
         attachments: [{ mimeType, dataBase64: arrayBufferToBase64(bytes), filename: doc.fileName }],
         temperature: 0,
       });
 
       for (const item of result.items ?? []) {
+        const amountVnd = parseVndAmount(item.amountVnd);
+        const vatVnd = item.vatVnd !== undefined ? parseVndAmount(item.vatVnd) : undefined;
+        if (amountVnd <= 0 && (!vatVnd || vatVnd <= 0)) continue;
         localCharges.push({
           fileName: doc.fileName,
           ...(item.invoiceNo ? { invoiceNo: item.invoiceNo } : {}),
           description: item.description ?? 'Local charge',
-          amountVnd: Number(item.amountVnd ?? 0),
-          ...(item.vatVnd !== undefined ? { vatVnd: Number(item.vatVnd) } : {}),
+          amountVnd,
+          ...(vatVnd !== undefined ? { vatVnd } : {}),
         });
       }
       continue;
     }
 
     // CARGO_DOC
+    const headerOnly = isHeaderOnlyCargoDoc(doc.docType);
     if (isSpreadsheet(doc.fileName, doc.contentType)) {
       const excelResult = await tryParseExcelCargoDoc(doc.fileName, bytes);
-      if (excelResult.lines.length > 0) {
+      if (!headerOnly && !(doc.docType === 'PackingList' && lines.length > 0) && excelResult.lines.length > 0) {
         for (const line of excelResult.lines) {
           lines.push({ ...line, lineNo: lines.length + 1 });
         }
@@ -304,24 +347,26 @@ export async function extractShipmentDocuments(
 
       if (excelResult.fallbackText) {
         const llmResult = await llm.generateJson<LlmCargoExtractionResult>({
-          systemInstruction:
-            'You are a Vietnamese customs document extractor. Extract structured header fields and line items with provenance.',
+          systemInstruction: headerOnly
+            ? 'You are a Vietnamese customs document extractor. Extract ONLY header metadata from this supporting document. ALWAYS return "lines": [].'
+            : 'You are a Vietnamese customs document extractor. Extract structured header fields and line items with provenance.',
           prompt: `Extract CARGO_DOC (${doc.docType}) from spreadsheet ${doc.fileName}:\n\n${excelResult.fallbackText}\n\n${CARGO_EXTRACTION_SCHEMA_PROMPT}`,
           temperature: 0,
         });
         mergeHeader(header, llmResult.header);
-        for (const line of llmResult.lines ?? []) {
-          lines.push({
-            ...line,
-            lineNo: lines.length + 1,
-            provenance: line.provenance ?? { file: doc.fileName },
-          });
+        if (!headerOnly && !(doc.docType === 'PackingList' && lines.length > 0)) {
+          for (const line of llmResult.lines ?? []) {
+            lines.push({
+              ...line,
+              lineNo: lines.length + 1,
+              provenance: line.provenance ?? { file: doc.fileName },
+            });
+          }
         }
       }
       continue;
     }
 
-    const headerOnly = isHeaderOnlyCargoDoc(doc.docType);
     const mimeType = doc.contentType ?? inferMimeType(doc.fileName);
     const llmResult = await llm.generateJson<LlmCargoExtractionResult>({
       systemInstruction: headerOnly

@@ -160,6 +160,7 @@ async function buildBatchedRetrievals(
           score: tokenOverlapScore(qTokens, text),
         };
       })
+      .filter((t) => t.score > 0)
       .sort((a, b) => b.score - a.score)
       .slice(0, topK)
       .map(({ row }) => ({
