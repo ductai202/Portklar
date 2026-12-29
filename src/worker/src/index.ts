@@ -32,7 +32,7 @@ export function createApp(deps: AppDeps) {
           .split(',')
           .map((s: string) => s.trim())
           .filter(Boolean);
-        return allowed.includes(origin) ? origin : (allowed[0] ?? '');
+        return allowed.includes(origin) ? origin : '';
       },
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowHeaders: ['Content-Type', 'Authorization'],

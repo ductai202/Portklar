@@ -471,6 +471,71 @@ async function buildSampleTariffXlsx() {
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
+async function buildSampleInvoiceXlsx() {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Commercial Invoice');
+  ws.addRow(['Invoice No', 'INV-E2E-2026-001', 'Incoterms', 'EXW', 'Currency', 'USD']);
+  ws.addRow([
+    'Line No',
+    'Part Number',
+    'Description',
+    'Origin',
+    'Quantity',
+    'Unit',
+    'Unit Price',
+    'Amount',
+    'Currency',
+  ]);
+  ws.addRow([
+    1,
+    'LED-PANEL-40W',
+    'LED Panel Light 40W 220V indoor luminaire',
+    'CN',
+    100,
+    'PCE',
+    12,
+    1200,
+    'USD',
+  ]);
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+function buildMinimalLocalChargePdf() {
+  const streamContent = [
+    'BT',
+    '/F1 12 Tf',
+    '50 740 Td',
+    '(HOA DON GTGT / VAT INVOICE - Mau so: 1C26TYY - So: 00001234) Tj',
+    '0 -20 Td',
+    '(Noi dung: Phi THC + D/O + Cuoc van chuyen noi dia) Tj',
+    '0 -20 Td',
+    '(Thanh tien: 2,540,000 VND | Thue GTGT 8%: 203,200 VND) Tj',
+    'ET',
+  ].join('\n');
+
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
+    `4 0 obj\n<< /Length ${Buffer.byteLength(streamContent, 'utf8')} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    pdf += obj;
+  }
+  const xrefOffset = Buffer.byteLength(pdf, 'utf8');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(pdf, 'utf8');
+}
+
 async function buildInProcessFetcher() {
   const { build } = await import('esbuild');
   const cacheBase = path.join(ROOT_DIR, 'node_modules', '.cache');
@@ -604,16 +669,20 @@ async function run() {
     const shipmentId = shipJson.id ?? shipJson.shipment?.id;
     assert.ok(shipmentId, 'shipmentId must be returned');
 
-    // 6. Upload Invoice + 1C26TYY VAT invoice
+    // 6. Upload Invoice (.xlsx) + 1C26TYY VAT invoice (.pdf)
+    const invoiceBuf = await buildSampleInvoiceXlsx();
+    const localChargePdfBuf = buildMinimalLocalChargePdf();
     const docsForm = new FormData();
     docsForm.append(
       'files',
-      new Blob([Buffer.from('%PDF-1.4\n%Mock Commercial Invoice LED\n')], { type: 'application/pdf' }),
-      'commercial_invoice_led.pdf',
+      new Blob([invoiceBuf], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+      'commercial_invoice_led.xlsx',
     );
     docsForm.append(
       'files',
-      new Blob([Buffer.from('%PDF-1.4\n%Mock 1C26TYY Local Charge VAT\n')], {
+      new Blob([localChargePdfBuf], {
         type: 'application/pdf',
       }),
       '1C26TYY_local_charge.pdf',

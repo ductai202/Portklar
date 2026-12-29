@@ -34,7 +34,7 @@ npm install
 
 1. Sign in to [neon.tech](https://neon.tech/) and create a new project (e.g., `portklar-prod`, PostgreSQL 16+).
 2. Copy the **Connection String** (pooled or direct) from the Neon dashboard.
-3. Export `DATABASE_URL` in your shell and apply `src/worker/src/db/schema.sql` (which enables `pgvector` and creates `shared`, `identity`, and `shipments` schemas):
+3. Export `DATABASE_URL` in your shell and apply `src/worker/src/db/schema.sql` (which enables `pgvector` and creates `shared`, `identity`, `tenant_memory`, and `shipments` schemas):
 
 ```bash
 export DATABASE_URL="postgresql://<user>:<password>@<host>/<db>?sslmode=require"
