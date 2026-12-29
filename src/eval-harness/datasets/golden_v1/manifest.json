@@ -1,0 +1,192 @@
+{
+  "name": "golden_v1",
+  "version": "1.0.0",
+  "anonymized": true,
+  "cases": [
+    {
+      "case_id": "CASE_01_A11_LED_DISCREPANCY",
+      "scenario": "Commercial Import A11 - LED Panel Lights with Invoice/PackingList quantity mismatch",
+      "metadata": {
+        "importer": "COMPANY_01",
+        "importer_mst": "MST_01",
+        "invoice_no": "INV_01",
+        "bill_of_lading": "BL_01",
+        "packing_list": "PL_01",
+        "contact": "EMAIL_01"
+      },
+      "gold": {
+        "tier1": {
+          "fields": {
+            "invoice_no": "INV_01",
+            "importer_mst": "MST_01",
+            "total_fob_usd": 6250.00,
+            "net_weight_kg": 240.00,
+            "quantity_pcs": 500
+          },
+          "discrepancies": ["QTY_MISMATCH_INV_PL"]
+        },
+        "tier2": {
+          "hs8": "94051191"
+        },
+        "tier3": {
+          "regime": "A11",
+          "flags": [
+            "ENERGY_EFFICIENCY_LABEL_CHECK",
+            "QCVN_19_2019_BKHCN_LED"
+          ]
+        },
+        "tier4": {
+          "description_vi": "Đèn LED chiếu sáng panel âm trần, Model: PK-LED24W, công suất 24W, điện áp 220V, vỏ nhôm nhựa, mới 100%"
+        }
+      }
+    },
+    {
+      "case_id": "CASE_02_A11_AGILENT_GC",
+      "scenario": "Commercial Import A11 - Agilent Analytical Gas Chromatograph",
+      "metadata": {
+        "importer": "COMPANY_02",
+        "importer_mst": "MST_02",
+        "invoice_no": "INV_02",
+        "bill_of_lading": "BL_02",
+        "packing_list": "PL_02",
+        "contact": "EMAIL_02"
+      },
+      "gold": {
+        "tier1": {
+          "fields": {
+            "invoice_no": "INV_02",
+            "importer_mst": "MST_02",
+            "total_fob_usd": 38400.00,
+            "net_weight_kg": 62.50,
+            "quantity_pcs": 1
+          },
+          "discrepancies": []
+        },
+        "tier2": {
+          "hs8": "90272000"
+        },
+        "tier3": {
+          "regime": "A11",
+          "flags": [
+            "SERIAL_NUMBER_REQUIRED",
+            "TECH_CATALOG_REQUIRED"
+          ]
+        },
+        "tier4": {
+          "description_vi": "Máy sắc ký khí phân tích phòng thí nghiệm Agilent, Model: AG-8890A, điện áp 220V, tần số 50Hz, mới 100%"
+        }
+      }
+    },
+    {
+      "case_id": "CASE_03_A12_SWITCHGEAR_WEIGHT_MISMATCH",
+      "scenario": "Commercial Import A12 - Industrial Circuit Breakers with B/L vs P/L weight mismatch",
+      "metadata": {
+        "importer": "COMPANY_03",
+        "importer_mst": "MST_03",
+        "invoice_no": "INV_03",
+        "bill_of_lading": "BL_03",
+        "packing_list": "PL_03",
+        "contact": "EMAIL_03"
+      },
+      "gold": {
+        "tier1": {
+          "fields": {
+            "invoice_no": "INV_03",
+            "importer_mst": "MST_03",
+            "total_fob_usd": 14800.00,
+            "net_weight_kg": 510.25,
+            "quantity_pcs": 200
+          },
+          "discrepancies": ["WEIGHT_MISMATCH_BL_PL"]
+        },
+        "tier2": {
+          "hs8": "85362019"
+        },
+        "tier3": {
+          "regime": "A12",
+          "flags": [
+            "ORIGIN_CO_CHECK",
+            "VOLTAGE_SPEC_REQUIRED"
+          ]
+        },
+        "tier4": {
+          "description_vi": "Áp tô mát tự động hạ thế công nghiệp, Model: MCCB-250A, dòng định mức 250A, điện áp 400V, mới 100%"
+        }
+      }
+    },
+    {
+      "case_id": "CASE_04_B11_EXPORT_LED",
+      "scenario": "Commercial Export B11 - Exported LED Luminaires",
+      "metadata": {
+        "exporter": "COMPANY_04",
+        "exporter_mst": "MST_04",
+        "invoice_no": "INV_04",
+        "bill_of_lading": "BL_04",
+        "packing_list": "PL_04",
+        "contact": "EMAIL_04"
+      },
+      "gold": {
+        "tier1": {
+          "fields": {
+            "invoice_no": "INV_04",
+            "exporter_mst": "MST_04",
+            "total_fob_usd": 19200.00,
+            "net_weight_kg": 780.00,
+            "quantity_pcs": 1200
+          },
+          "discrepancies": []
+        },
+        "tier2": {
+          "hs8": "94054290"
+        },
+        "tier3": {
+          "regime": "B11",
+          "flags": [
+            "EXPORT_INVOICE_MATCH",
+            "CO_FORM_D_ELIGIBLE"
+          ]
+        },
+        "tier4": {
+          "description_vi": "Bộ đèn LED công nghiệp chiếu sáng ngoài trời, Model: EX-LED100W, công suất 100W, vỏ hợp kim nhôm, mới 100%"
+        }
+      }
+    },
+    {
+      "case_id": "CASE_05_A11_AGILENT_UVVIS_FOB_MISMATCH",
+      "scenario": "Commercial Import A11 - Agilent UV-Vis Spectrophotometer with FOB mismatch",
+      "metadata": {
+        "importer": "COMPANY_05",
+        "importer_mst": "MST_05",
+        "invoice_no": "INV_05",
+        "bill_of_lading": "BL_05",
+        "packing_list": "PL_05",
+        "contact": "EMAIL_05"
+      },
+      "gold": {
+        "tier1": {
+          "fields": {
+            "invoice_no": "INV_05",
+            "importer_mst": "MST_05",
+            "total_fob_usd": 22500.00,
+            "net_weight_kg": 34.80,
+            "quantity_pcs": 1
+          },
+          "discrepancies": ["FOB_MISMATCH_INV_CONTRACT"]
+        },
+        "tier2": {
+          "hs8": "90273010"
+        },
+        "tier3": {
+          "regime": "A11",
+          "flags": [
+            "SERIAL_NUMBER_REQUIRED",
+            "CALIBRATION_CERT_CHECK"
+          ]
+        },
+        "tier4": {
+          "description_vi": "Máy quang phổ UV-Vis phân tích mẫu Agilent, Model: CARY-60, bước sóng 190-1100nm, điện áp 220V, mới 100%"
+        }
+      }
+    }
+  ]
+}
