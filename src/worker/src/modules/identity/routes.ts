@@ -58,6 +58,14 @@ function mapClient(row: ClientRow) {
   };
 }
 
+function isUniqueViolation(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const e = err as { code?: unknown; cause?: { code?: unknown } };
+  return e.code === '23505' || e.cause?.code === '23505';
+}
+
 export interface IdentityRoutesDeps {
   db: QueryExecutor;
   jwtSecret?: string;
@@ -94,15 +102,24 @@ export function createAuthRoutes(deps: IdentityRoutesDeps) {
     const passwordHash = await hashPassword(password);
     const role: UserRole = 'Admin';
 
-    await deps.db.query(
-      'INSERT INTO identity.tenants (id, name, tax_code) VALUES ($1, $2, $3)',
-      [tenantId, tenantName, taxCode ?? null],
-    );
-
-    await deps.db.query(
-      'INSERT INTO identity.users (id, tenant_id, email, password_hash, full_name, role) VALUES ($1, $2, $3, $4, $5, $6)',
-      [userId, tenantId, email, passwordHash, fullName ?? null, role],
-    );
+    try {
+      await deps.db.query(
+        `WITH new_tenant AS (
+           INSERT INTO identity.tenants (id, name, tax_code)
+           VALUES ($1, $2, $3)
+           RETURNING id
+         )
+         INSERT INTO identity.users (id, tenant_id, email, password_hash, full_name, role)
+         SELECT $4, id, $5, $6, $7, $8 FROM new_tenant
+         RETURNING id, tenant_id, email, full_name, role, created_at`,
+        [tenantId, tenantName, taxCode ?? null, userId, email, passwordHash, fullName ?? null, role],
+      );
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        return c.json({ error: 'Email already registered' }, 409);
+      }
+      throw err;
+    }
 
     const token = await signJwt({ tenantId, userId, email, role }, secret);
 
@@ -195,10 +212,26 @@ export function createClientRoutes(deps: IdentityRoutesDeps) {
     const id = crypto.randomUUID();
     const { name, taxCode, address, contactEmail } = parsed.data;
 
-    const inserted = await deps.db.query<ClientRow>(
-      'INSERT INTO identity.clients (id, tenant_id, name, tax_code, address, contact_email) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, tenant_id, name, tax_code, address, contact_email, created_at',
-      [id, tenant.tenantId, name, taxCode, address ?? null, contactEmail ?? null],
+    const existingClient = await deps.db.query<{ id: string }>(
+      'SELECT id FROM identity.clients WHERE tenant_id = $1 AND tax_code = $2 LIMIT 1',
+      [tenant.tenantId, taxCode],
     );
+    if (existingClient.length > 0) {
+      return c.json({ error: 'Client tax code already exists for this tenant' }, 409);
+    }
+
+    let inserted: ClientRow[];
+    try {
+      inserted = await deps.db.query<ClientRow>(
+        'INSERT INTO identity.clients (id, tenant_id, name, tax_code, address, contact_email) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, tenant_id, name, tax_code, address, contact_email, created_at',
+        [id, tenant.tenantId, name, taxCode, address ?? null, contactEmail ?? null],
+      );
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        return c.json({ error: 'Client tax code already exists for this tenant' }, 409);
+      }
+      throw err;
+    }
 
     const row: ClientRow = inserted[0] ?? {
       id,

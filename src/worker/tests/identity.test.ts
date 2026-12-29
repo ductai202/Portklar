@@ -29,12 +29,25 @@ interface ClientRow {
   created_at: string;
 }
 
-function createInMemoryIdentityDb(): QueryExecutor {
+function createUniqueViolationError(detail: string): Error & { code: string } {
+  const err = new Error(detail) as Error & { code: string };
+  err.code = '23505';
+  return err;
+}
+
+function createInMemoryIdentityDb(): QueryExecutor & {
+  tenants: TenantRow[];
+  users: UserRow[];
+  clients: ClientRow[];
+} {
   const tenants: TenantRow[] = [];
   const users: UserRow[] = [];
   const clients: ClientRow[] = [];
 
   return {
+    tenants,
+    users,
+    clients,
     async query<T = Record<string, unknown>>(
       sql: string,
       params: unknown[] = [],
@@ -45,6 +58,46 @@ function createInMemoryIdentityDb(): QueryExecutor {
         const email = String(params[0]).toLowerCase();
         const found = users.filter((u) => u.email.toLowerCase() === email);
         return found.map((u) => ({ id: u.id })) as T[];
+      }
+
+      if (
+        normalized.startsWith('with new_tenant as (') &&
+        normalized.includes('insert into identity.tenants') &&
+        normalized.includes('insert into identity.users')
+      ) {
+        const [tenantId, tenantName, taxCode, userId, emailRaw, passwordHash, fullName, role] =
+          params as [
+            string,
+            string,
+            string | null,
+            string,
+            string,
+            string,
+            string | null,
+            UserRow['role'],
+          ];
+        const email = emailRaw.toLowerCase();
+        if (users.some((u) => u.email.toLowerCase() === email)) {
+          throw createUniqueViolationError('duplicate key value violates unique constraint "users_email_key"');
+        }
+        const tenantRow: TenantRow = {
+          id: tenantId,
+          name: tenantName,
+          tax_code: taxCode ?? null,
+          created_at: new Date().toISOString(),
+        };
+        const userRow: UserRow = {
+          id: userId,
+          tenant_id: tenantId,
+          email,
+          password_hash: passwordHash,
+          full_name: fullName ?? null,
+          role,
+          created_at: new Date().toISOString(),
+        };
+        tenants.push(tenantRow);
+        users.push(userRow);
+        return [userRow] as T[];
       }
 
       if (normalized.startsWith('insert into identity.tenants')) {
@@ -68,6 +121,9 @@ function createInMemoryIdentityDb(): QueryExecutor {
           string | null,
           UserRow['role'],
         ];
+        if (users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
+          throw createUniqueViolationError('duplicate key value violates unique constraint "users_email_key"');
+        }
         const row: UserRow = {
           id,
           tenant_id: tenantId,
@@ -90,6 +146,16 @@ function createInMemoryIdentityDb(): QueryExecutor {
         return users.filter((u) => u.email.toLowerCase() === email) as T[];
       }
 
+      if (
+        normalized.startsWith('select id from identity.clients where tenant_id =') &&
+        normalized.includes('and tax_code =')
+      ) {
+        const tenantId = String(params[0]);
+        const taxCode = String(params[1]);
+        const found = clients.filter((c) => c.tenant_id === tenantId && c.tax_code === taxCode);
+        return found.map((c) => ({ id: c.id })) as T[];
+      }
+
       if (normalized.startsWith('insert into identity.clients')) {
         const [id, tenantId, name, taxCode, address, contactEmail] = params as [
           string,
@@ -99,6 +165,9 @@ function createInMemoryIdentityDb(): QueryExecutor {
           string | null,
           string | null,
         ];
+        if (clients.some((c) => c.tenant_id === tenantId && c.tax_code === taxCode)) {
+          throw createUniqueViolationError('duplicate key value violates unique constraint "clients_tenant_id_tax_code_key"');
+        }
         const row: ClientRow = {
           id,
           tenant_id: tenantId,
@@ -260,5 +329,132 @@ describe('Identity & Multi-Tenant Auth', () => {
       headers: { Authorization: `Bearer ${loginBody.token}` },
     });
     expect(clientsRes.status).toBe(200);
+  });
+
+  it('returns 409 Conflict on duplicate email registration without leaving orphaned tenants', async () => {
+    const db = createInMemoryIdentityDb();
+    const app = createApp({ db, jwtSecret: TEST_JWT_SECRET });
+
+    await registerTenant(app, {
+      tenantName: 'First Agency',
+      email: 'dup@portklar.vn',
+      password: 'Password!123',
+    });
+    expect(db.tenants).toHaveLength(1);
+    expect(db.users).toHaveLength(1);
+
+    const dupRes = await app.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tenantName: 'Second Agency',
+        email: 'DUP@portklar.vn',
+        password: 'Password!456',
+      }),
+    });
+    expect(dupRes.status).toBe(409);
+    expect(db.tenants).toHaveLength(1);
+    expect(db.users).toHaveLength(1);
+
+    // Simulate race condition where SELECT pre-check returns empty but atomic CTE throws 23505
+    const racingDb: QueryExecutor = {
+      async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+        if (sql.toLowerCase().startsWith('select id from identity.users')) {
+          return [];
+        }
+        return db.query<T>(sql, params);
+      },
+    };
+    const racingApp = createApp({ db: racingDb, jwtSecret: TEST_JWT_SECRET });
+    const raceRes = await racingApp.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tenantName: 'Racing Agency',
+        email: 'dup@portklar.vn',
+        password: 'Password!789',
+      }),
+    });
+    expect(raceRes.status).toBe(409);
+    expect(db.tenants).toHaveLength(1);
+  });
+
+  it('returns 409 Conflict on duplicate client taxCode within the same tenant', async () => {
+    const db = createInMemoryIdentityDb();
+    const app = createApp({ db, jwtSecret: TEST_JWT_SECRET });
+
+    const tenantA = await registerTenant(app, {
+      tenantName: 'Agency A',
+      email: 'a@portklar.vn',
+      password: 'PasswordA!123',
+    });
+    const tenantB = await registerTenant(app, {
+      tenantName: 'Agency B',
+      email: 'b@portklar.vn',
+      password: 'PasswordB!123',
+    });
+
+    const first = await app.request('/api/clients', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tenantA.token}`,
+      },
+      body: JSON.stringify({
+        name: 'Client One',
+        taxCode: '0309999999',
+      }),
+    });
+    expect(first.status).toBe(201);
+
+    const dupSameTenant = await app.request('/api/clients', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tenantA.token}`,
+      },
+      body: JSON.stringify({
+        name: 'Client Duplicate',
+        taxCode: '0309999999',
+      }),
+    });
+    expect(dupSameTenant.status).toBe(409);
+
+    // Different tenant can still create a client with the same taxCode
+    const sameTaxOtherTenant = await app.request('/api/clients', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tenantB.token}`,
+      },
+      body: JSON.stringify({
+        name: 'Client One (Tenant B)',
+        taxCode: '0309999999',
+      }),
+    });
+    expect(sameTaxOtherTenant.status).toBe(201);
+
+    // Simulate race condition where SELECT pre-check returns empty but INSERT throws 23505
+    const racingDb: QueryExecutor = {
+      async query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+        if (sql.toLowerCase().includes('select id from identity.clients')) {
+          return [];
+        }
+        return db.query<T>(sql, params);
+      },
+    };
+    const racingApp = createApp({ db: racingDb, jwtSecret: TEST_JWT_SECRET });
+    const raceRes = await racingApp.request('/api/clients', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tenantA.token}`,
+      },
+      body: JSON.stringify({
+        name: 'Client Racing Duplicate',
+        taxCode: '0309999999',
+      }),
+    });
+    expect(raceRes.status).toBe(409);
   });
 });
