@@ -25,7 +25,7 @@ interface OpenAIEmbedResponse {
 export class OpenAIProvider implements LLMProvider {
   constructor(
     private readonly apiKey: string,
-    private readonly fetchImpl: typeof fetch = fetch
+    private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init)
   ) {}
 
   async generateJson<T>(req: GenerateJsonRequest): Promise<T> {
@@ -52,9 +52,19 @@ export class OpenAIProvider implements LLMProvider {
     }
     userContent.push({ type: 'text', text: req.prompt });
 
+    const hasJsonKeyword =
+      /json/i.test(req.systemInstruction ?? '') || /json/i.test(req.prompt);
+    const systemContent = req.systemInstruction
+      ? hasJsonKeyword
+        ? req.systemInstruction
+        : `${req.systemInstruction}\nRespond with valid JSON.`
+      : hasJsonKeyword
+        ? undefined
+        : 'Respond with valid JSON.';
+
     const messages: Array<Record<string, unknown>> = [];
-    if (req.systemInstruction) {
-      messages.push({ role: 'system', content: req.systemInstruction });
+    if (systemContent) {
+      messages.push({ role: 'system', content: systemContent });
     }
     messages.push({ role: 'user', content: userContent });
 
@@ -65,7 +75,8 @@ export class OpenAIProvider implements LLMProvider {
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
     };
 
-    const response = await this.fetchImpl(OPENAI_CHAT_URL, {
+    const doFetch = this.fetchImpl;
+    const response = await doFetch(OPENAI_CHAT_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -93,7 +104,8 @@ export class OpenAIProvider implements LLMProvider {
       return [];
     }
 
-    const response = await this.fetchImpl(OPENAI_EMBED_URL, {
+    const doFetch = this.fetchImpl;
+    const response = await doFetch(OPENAI_EMBED_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

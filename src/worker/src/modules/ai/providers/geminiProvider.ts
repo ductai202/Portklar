@@ -38,7 +38,7 @@ interface GeminiBatchEmbedResponse {
 export class GeminiProvider implements LLMProvider {
   constructor(
     private readonly apiKey: string,
-    private readonly fetchImpl: typeof fetch = fetch
+    private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init)
   ) {}
 
   async generateJson<T>(req: GenerateJsonRequest): Promise<T> {
@@ -70,7 +70,8 @@ export class GeminiProvider implements LLMProvider {
       };
     }
 
-    const response = await this.fetchImpl(url, {
+    const doFetch = this.fetchImpl;
+    const response = await doFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -108,7 +109,8 @@ export class GeminiProvider implements LLMProvider {
       })),
     };
 
-    const response = await this.fetchImpl(url, {
+    const doFetch = this.fetchImpl;
+    const response = await doFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

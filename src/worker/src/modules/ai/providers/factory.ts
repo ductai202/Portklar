@@ -8,7 +8,7 @@ export type AIProviderName = 'gemini' | 'openai' | 'anthropic';
 
 export function createLLMProvider(
   env: Pick<Env, 'AI_PROVIDER' | 'GEMINI_API_KEY' | 'OPENAI_API_KEY' | 'ANTHROPIC_API_KEY'>,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = (input, init) => fetch(input, init)
 ): LLMProvider {
   const provider = (env.AI_PROVIDER ?? 'gemini').toLowerCase() as AIProviderName;
 

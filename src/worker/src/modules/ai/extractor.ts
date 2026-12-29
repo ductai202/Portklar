@@ -84,8 +84,46 @@ function cellToNumber(value: ExcelJS.CellValue): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+const CARGO_EXTRACTION_SCHEMA_PROMPT = `Return ONLY a JSON object with this exact schema:
+{
+  "header": {
+    "invoiceNo": "string (optional)",
+    "invoiceDate": "string YYYY-MM-DD (optional)",
+    "incoterms": "string (optional)",
+    "currency": "string ISO 4217 (optional)",
+    "exchangeRate": "number (optional)",
+    "invoiceTotal": "number (optional)",
+    "grossWeight": "number (optional)",
+    "netWeight": "number (optional)",
+    "blPackages": "number (optional)",
+    "pklPackages": "number (optional)",
+    "invoiceOrigin": "string (optional)",
+    "coOrigin": "string (optional)",
+    "billOfLadingNo": "string (optional)",
+    "customsOffice": "string (optional)"
+  },
+  "lines": [
+    {
+      "lineNo": "number",
+      "partNumber": "string (optional)",
+      "rawDescription": "string",
+      "quantity": "number",
+      "unit": "string",
+      "unitPrice": "number",
+      "invoiceValue": "number",
+      "originCountry": "string (optional)",
+      "provenance": { "file": "string", "pageOrSheet": "string | number", "row": "number" }
+    }
+  ]
+}`;
+
 function matchColumn(headerText: string): keyof ColumnMap | null {
-  const h = headerText.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const h = headerText
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
   if (!h) return null;
   if (['partno', 'partnumber', 'sku', 'itemcode', 'code', 'model'].includes(h)) return 'partNumber';
   if (['description', 'desc', 'goodsdescription', 'itemdescription', 'productname', 'tenhang'].includes(h)) {
@@ -114,7 +152,11 @@ async function tryParseExcelCargoDoc(
   bytes: ArrayBuffer
 ): Promise<{ lines: ExtractedLine[]; fallbackText: string | null }> {
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(bytes);
+  try {
+    await workbook.xlsx.load(bytes);
+  } catch {
+    return { lines: [], fallbackText: null };
+  }
 
   const parsedLines: ExtractedLine[] = [];
   const textSheets: string[] = [];
@@ -260,7 +302,7 @@ export async function extractShipmentDocuments(
         const llmResult = await llm.generateJson<LlmCargoExtractionResult>({
           systemInstruction:
             'You are a Vietnamese customs document extractor. Extract structured header fields and line items with provenance.',
-          prompt: `Extract CARGO_DOC (${doc.docType}) from spreadsheet ${doc.fileName}:\n\n${excelResult.fallbackText}\n\nReturn JSON: { "header": {...}, "lines": [...] }.`,
+          prompt: `Extract CARGO_DOC (${doc.docType}) from spreadsheet ${doc.fileName}:\n\n${excelResult.fallbackText}\n\n${CARGO_EXTRACTION_SCHEMA_PROMPT}`,
           temperature: 0,
         });
         mergeHeader(header, llmResult.header);
@@ -279,7 +321,7 @@ export async function extractShipmentDocuments(
     const llmResult = await llm.generateJson<LlmCargoExtractionResult>({
       systemInstruction:
         'You are a Vietnamese customs document extractor. Extract structured header fields and line items with provenance (file, pageOrSheet, row).',
-      prompt: `Extract CARGO_DOC (${doc.docType}) from ${doc.fileName}. Return JSON: { "header": {...}, "lines": [...] }.`,
+      prompt: `Extract CARGO_DOC (${doc.docType}) from ${doc.fileName}.\n\n${CARGO_EXTRACTION_SCHEMA_PROMPT}`,
       attachments: [{ mimeType, dataBase64: arrayBufferToBase64(bytes), filename: doc.fileName }],
       temperature: 0,
     });

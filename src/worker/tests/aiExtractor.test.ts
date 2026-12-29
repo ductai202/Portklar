@@ -310,7 +310,10 @@ describe('AI Provider & Multimodal Document Extractor', () => {
     const chatBody = JSON.parse(capturedRequests[0].init.body as string);
     expect(chatBody.model).toBe('gpt-4.1');
     expect(chatBody.response_format).toEqual({ type: 'json_object' });
-    expect(chatBody.messages[0]).toEqual({ role: 'system', content: 'Classify HS code.' });
+    expect(chatBody.messages[0]).toEqual({
+      role: 'system',
+      content: 'Classify HS code.\nRespond with valid JSON.',
+    });
     expect(chatBody.messages[1].content).toEqual([
       {
         type: 'file',
@@ -370,7 +373,8 @@ describe('AI Provider & Multimodal Document Extractor', () => {
     expect(headers['anthropic-version']).toBe('2023-06-01');
     const body = JSON.parse(capturedRequests[0].init.body as string);
     expect(body.model).toBe('claude-haiku-4-5-20251001');
-    expect(body.system).toBe('Extract invoice.');
+    expect(body.system).toContain('Extract invoice.');
+    expect(body.system).toContain('valid JSON object');
     expect(body.messages[0].content).toEqual([
       {
         type: 'document',
@@ -414,5 +418,116 @@ describe('AI Provider & Multimodal Document Extractor', () => {
 
     expect(() => createLLMProvider({ AI_PROVIDER: 'openai' })).toThrow(ProviderConfigError);
     expect(() => createLLMProvider({ AI_PROVIDER: 'unknown' })).toThrow(ProviderConfigError);
+  });
+
+  it('detaches fetchImpl so this is undefined/globalThis (no Workers Illegal invocation) and injects JSON rule for OpenAI', async () => {
+    const capturedOpenAiBodies: Array<Record<string, unknown>> = [];
+    const strictFetch = async function (
+      this: unknown,
+      input: RequestInfo | URL,
+      init?: RequestInit
+    ): Promise<Response> {
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError('Illegal invocation');
+      }
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('openai.com')) {
+        capturedOpenAiBodies.push(JSON.parse(init?.body as string));
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('anthropic.com')) {
+        return new Response(
+          JSON.stringify({
+            content: [
+              {
+                type: 'text',
+                text: 'Here is the extracted result:\n```json\n{"ok":true}\n```\nPlease verify.',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }],
+        }),
+        { status: 200 }
+      );
+    } as typeof fetch;
+
+    const gemini = new GeminiProvider('g', strictFetch);
+    const openai = new OpenAIProvider('o', strictFetch);
+    const claude = new ClaudeProvider('c', strictFetch);
+
+    await expect(gemini.generateJson({ prompt: 'test' })).resolves.toEqual({ ok: true });
+    await expect(openai.generateJson({ prompt: 'Extract fields' })).resolves.toEqual({ ok: true });
+    await expect(claude.generateJson({ prompt: 'Extract fields' })).resolves.toEqual({ ok: true });
+
+    const msgs = capturedOpenAiBodies[0].messages as Array<{ role: string; content: string }>;
+    expect(msgs[0]).toEqual({ role: 'system', content: 'Respond with valid JSON.' });
+  });
+
+  it('parses accented Vietnamese Excel headers (Tên hàng, Số lượng, Đơn giá, ĐVT, Thành tiền, Xuất xứ) and handles malformed xls', async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('BangKe');
+    ws.addRow(['Tên hàng', 'Số lượng', 'ĐVT', 'Đơn giá', 'Thành tiền', 'Xuất xứ']);
+    ws.addRow(['Van bi inox 304', 25, 'Cái', 120, 3000, 'JP']);
+    const buf = await wb.xlsx.writeBuffer();
+
+    const storage = new InMemoryObjectStorage();
+    await storage.put(
+      'shipments/vn/BangKe.xlsx',
+      buf as ArrayBuffer,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    await storage.put('shipments/vn/Legacy.xls', textToArrayBuffer('not-a-valid-zip-xls'), 'application/vnd.ms-excel');
+
+    const mockLlm: LLMProvider = {
+      async generateJson(): Promise<never> {
+        throw new Error('Should not call LLM');
+      },
+      async embed(): Promise<number[][]> {
+        return [];
+      },
+    };
+
+    const result = await extractShipmentDocuments(
+      [
+        {
+          fileName: 'BangKe.xlsx',
+          storagePath: 'shipments/vn/BangKe.xlsx',
+          docGroup: 'CARGO_DOC',
+          docType: 'Invoice',
+        },
+        {
+          fileName: 'Legacy.xls',
+          storagePath: 'shipments/vn/Legacy.xls',
+          docGroup: 'CARGO_DOC',
+          docType: 'PackingList',
+        },
+      ],
+      storage,
+      mockLlm
+    );
+
+    expect(result.lines).toHaveLength(1);
+    expect(result.lines[0]).toMatchObject({
+      lineNo: 1,
+      rawDescription: 'Van bi inox 304',
+      quantity: 25,
+      unit: 'Cái',
+      unitPrice: 120,
+      invoiceValue: 3000,
+      originCountry: 'JP',
+      provenance: {
+        file: 'BangKe.xlsx',
+        pageOrSheet: 'BangKe',
+        row: 2,
+      },
+    });
   });
 });

@@ -25,7 +25,7 @@ export interface EmbeddingFallbackProvider {
 export class ClaudeProvider implements LLMProvider {
   constructor(
     private readonly apiKey: string,
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init),
     private readonly embeddingProvider?: EmbeddingFallbackProvider
   ) {}
 
@@ -56,15 +56,22 @@ export class ClaudeProvider implements LLMProvider {
     }
     content.push({ type: 'text', text: req.prompt });
 
+    const jsonOnlyInstruction =
+      'Respond with ONLY a valid JSON object matching the requested schema. Do not include any explanatory prose or markdown outside the JSON.';
+    const systemPrompt = req.systemInstruction
+      ? `${req.systemInstruction}\n\n${jsonOnlyInstruction}`
+      : jsonOnlyInstruction;
+
     const payload: Record<string, unknown> = {
       model,
       max_tokens: DEFAULT_MAX_TOKENS,
+      system: systemPrompt,
       messages: [{ role: 'user', content }],
-      ...(req.systemInstruction ? { system: req.systemInstruction } : {}),
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
     };
 
-    const response = await this.fetchImpl(ANTHROPIC_MESSAGES_URL, {
+    const doFetch = this.fetchImpl;
+    const response = await doFetch(ANTHROPIC_MESSAGES_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
