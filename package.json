@@ -4,12 +4,16 @@
   "version": "0.1.0",
   "description": "AI Vietnamese Customs Pre-declaration & Advisory Workbench",
   "workspaces": [
-    "src/worker"
+    "src/worker",
+    "src/frontend"
   ],
   "scripts": {
     "test": "npm --workspace src/worker test",
+    "test:frontend": "npm --workspace src/frontend test -- --run",
+    "build:frontend": "npm --workspace src/frontend run build",
     "typecheck": "npm --workspace src/worker run typecheck",
     "dev:worker": "npm --workspace src/worker run dev",
+    "dev:frontend": "npm --workspace src/frontend run dev",
     "deploy:worker": "npm --workspace src/worker run deploy"
   }
 }
